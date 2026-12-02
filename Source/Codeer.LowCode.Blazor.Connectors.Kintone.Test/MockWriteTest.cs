@@ -110,7 +110,6 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             var read = (await DetailAsync("Order", "21"))!;
             Assert.That(Field<TimeFieldData>(read, "StartTime")!.Value, Is.EqualTo(new TimeOnly(8, 45)));
             Assert.That(Field<DateTimeFieldData>(read, "DeliveryAt")!.Value, Is.EqualTo(new DateTime(2026, 11, 20, 1, 30, 0, DateTimeKind.Utc)));
-            Assert.That(_h.Inner.DataSourceCalls, Is.Empty);
         }
 
         [Test]

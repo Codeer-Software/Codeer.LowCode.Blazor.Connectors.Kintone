@@ -8,6 +8,7 @@ using Codeer.LowCode.Blazor.Extras.Server.FileManagement;
 using Codeer.LowCode.Blazor.Extras.Server.Auth;
 using Codeer.LowCode.Blazor.Extras.Server.AuditLog;
 using Codeer.LowCode.Blazor.Extras.Server.WebApi;
+using Codeer.LowCode.Blazor.Extras.Server.Jobs;
 
 namespace LowCodeApp.Server.Infrastructure
 {
@@ -63,6 +64,8 @@ namespace LowCodeApp.Server.Infrastructure
         public AuditLogSettings AuditLog { get; set; } = new();
         //外部 Web API (WebApiField) の接続先
         public WebApiSettings WebApi { get; set; } = new();
+        //ジョブが名前で指すサービスアカウント (ジョブを動かすユーザー。Jobs/README.md)
+        public ServiceAccount[] ServiceAccounts { get; set; } = [];
         public SystemConfigForFront ForFront() => new SystemConfigForFront { CanScriptDebug = CanScriptDebug, UseHotReload = UseHotReload };
     }
 }

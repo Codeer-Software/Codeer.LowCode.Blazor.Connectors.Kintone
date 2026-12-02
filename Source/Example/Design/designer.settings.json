@@ -7,7 +7,7 @@
     },
     {
       "Name": "Kintone",
-      "DataSourceType": "PostgreSQL"
+      "DataSourceType": "Connector"
     }
   ],
   "FileStorageNames": [

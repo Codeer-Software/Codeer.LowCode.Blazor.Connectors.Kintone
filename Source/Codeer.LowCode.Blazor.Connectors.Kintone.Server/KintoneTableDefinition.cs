@@ -117,8 +117,8 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
                     KintoneColumnKind.Number => (typeof(decimal), "numeric"),
                     KintoneColumnKind.Date => (typeof(DateOnly), "date"),
                     KintoneColumnKind.Time => (typeof(TimeOnly), "time"),
-                    //UTC の瞬間を持つ列型の名前にしておく (デザイナが DateTimeField の SaveAsUtc を既定でオンにする)
-                    KintoneColumnKind.DateTime => (typeof(DateTime), "timestamp with time zone"),
+                    //UTC の時点 (下の IsUtcInstant。デザイナが DateTimeField の SaveAsUtc を既定でオンにする)
+                    KintoneColumnKind.DateTime => (typeof(DateTime), "datetime"),
                     KintoneColumnKind.Json when column.IsAttachments => (typeof(string), AttachmentsRawTypeName),
                     KintoneColumnKind.Json => (typeof(string), "text"),
                     _ => (typeof(string), "varchar"),
@@ -128,15 +128,17 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
                     Name = column.Name,
                     NetTypeFullName = netType.FullName!,
                     RawDbTypeName = rawType,
-                    //必須の項目も null を許す列として見せる。NOT NULL にすると、本体が空の値を型の既定値 (0・0001-01-01) に置き換えて書いてしまう。
+                    //必須の項目も null を許す列として見せる (空の値はそのまま kintone に送る)。
                     //必須かどうかは kintone が保存のときに確かめる
                     IsNullable = true,
+                    //日時は UTC の時点として読み書きする (KintoneQuery.FormatDateTime・KintoneValueConverter)
+                    IsUtcInstant = column.Kind == KintoneColumnKind.DateTime,
                 });
             }
             return table;
         }
 
-        /// <summary>本体が SQL に書けない名前 (表は . を含むと スキーマ.表 と読まれる。" は識別子を閉じてしまう)。</summary>
+        /// <summary>表・列の名前に使えない文字 (本体は表の名前の . を スキーマ.表 の区切りと読む。" は名前の引用符)。</summary>
         internal static bool IsUsableTableName(string name) => !string.IsNullOrWhiteSpace(name) && !name.Contains('.') && !name.Contains('"');
         internal static bool IsUsableColumnName(string name) => !string.IsNullOrEmpty(name) && !name.Contains('"');
 

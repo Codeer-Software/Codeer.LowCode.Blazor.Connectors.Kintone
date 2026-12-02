@@ -4,7 +4,7 @@
 データソースが kintone のモジュールは、**DB のテーブルに結び付けたモジュールと同じ作り**で、読み書きの先が kintone のアプリのレコードになる。
 フィールドもスクリプトも専用のものは無い。URL・JSON・SQL・kintone のクエリを書くことも無い。
 
-kintone のデータソースかどうかは、データソースの `ConnectionString` が `Provider=Kintone;` で始まることで分かる (`DataSourceType` は `PostgreSQL` と書かれている)。
+kintone のデータソースかどうかは、データソースの `ConnectionString` が `Provider=Kintone;` で始まることで分かる (`DataSourceType` は `Connector` と書かれている)。
 扱えるアプリは、データソースの `Apps` (`表名:アプリID` の並び) に書かれたものだけ。要るアプリが無ければ、ユーザーにデータソースの設定へ足してもらう (接続の設定は自分で書き換えない)。
 
 テーブルの定義は、プロジェクトのサーバー専用ファイル (`ServerFiles/kintone.<データソース名>.metadata.json`) から読まれる (kintone には取りに行かない)。

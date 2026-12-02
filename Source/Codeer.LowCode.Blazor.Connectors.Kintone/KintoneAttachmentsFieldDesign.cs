@@ -21,7 +21,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone
 
         /// <summary>
         /// ダウンロードの URL (アプリのルートからの相対)。クエリ module・id・field・key (ファイルの fileKey) を付けて GET する。
-        /// ホストはこのパスに、.Server の KintoneDbAccessor.GetAttachmentAsync を呼ぶ口を置く。
+        /// ホストはこのパスに、.Server の KintoneConnector.GetAttachmentAsync を呼ぶ口を置く。
         /// </summary>
         public const string DownloadUrl = "api/kintone/attachments/download";
 

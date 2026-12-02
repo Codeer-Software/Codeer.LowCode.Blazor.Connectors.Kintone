@@ -17,7 +17,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
 
         [Test]
         public void サーバーが名前で見る型の名前と一致する()
-            => Assert.That(typeof(KintoneAttachmentsFieldDesign).FullName, Is.EqualTo(KintoneDbAccessor.AttachmentsFieldDesignTypeFullName));
+            => Assert.That(typeof(KintoneAttachmentsFieldDesign).FullName, Is.EqualTo(KintoneConnector.AttachmentsFieldDesignTypeFullName));
 
         [Test]
         public void デザインとデータはJSONで型ごと往復する()

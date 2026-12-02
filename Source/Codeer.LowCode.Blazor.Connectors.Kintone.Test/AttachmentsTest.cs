@@ -79,8 +79,9 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
 
         string FileKey(long id, int index = 0) => Files(id)[index]!["fileKey"]!.GetValue<string>();
 
-        Task<int> UpdateAsync(long id, object? value)
-            => _h.Accessor.ExecuteAsync(TestConnections.DataSourceName, "update \"Order\" set \"Attachments\"=@p0 where \"$id\"=@pid0", new() { ["@p0"] = value, ["@pid0"] = id });
+        //添付の列だけを書く更新 (コネクターを直接呼ぶ)。戻り値は書けた行の数 (0 か 1)
+        async Task<int> UpdateAsync(long id, object? value)
+            => await _h.Connector.UpdateAsync(Parts.Update("Order", ("$id", (decimal)id), ("Attachments", value))) ? 1 : 0;
 
         List<MockRecordedRequest> Uploads => _h.Mock.Requests.Where(e => e.Api == "file.json" && e.EffectiveMethod == "POST").ToList();
 
@@ -255,10 +256,9 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             var value = new JsonArray(
                 new JsonObject { ["name"] = "新規.txt", ["contentType"] = "text/plain", ["base64"] = Base64("new") },
                 new JsonObject { ["fileKey"] = FileKey(1), ["deleted"] = true }).ToJsonString();
-            var id = await _h.Accessor.InsertAsync(TestConnections.DataSourceName, "insert into \"Order\"(\"OrderNo\",\"Attachments\") values(@p0,@p1) returning \"$id\"",
-                new() { ["@p0"] = "SO-NEW", ["@p1"] = value });
+            var id = (await _h.Connector.InsertAsync(Parts.Insert("Order", "$id", ("OrderNo", "SO-NEW"), ("Attachments", value)))).Single();
 
-            var files = Files(long.Parse(id));
+            var files = Files((long)(decimal)id);
             Assert.That(files.Select(e => e!["name"]!.GetValue<string>()), Is.EqualTo(new[] { "新規.txt" }));
             Assert.That(Encoding.UTF8.GetString(_h.Mock.GetFileContent(files[0]!["fileKey"]!.GetValue<string>())!), Is.EqualTo("new"));
             Assert.That(Files(1).Count, Is.EqualTo(1));
@@ -267,8 +267,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         [Test]
         public async Task 作成で足すものが無ければ添付を送らない()
         {
-            await _h.Accessor.InsertAsync(TestConnections.DataSourceName, "insert into \"Order\"(\"OrderNo\",\"Attachments\") values(@p0,@p1) returning \"$id\"",
-                new() { ["@p0"] = "SO-NEW", ["@p1"] = "[]" });
+            await _h.Connector.InsertAsync(Parts.Insert("Order", "$id", ("OrderNo", "SO-NEW"), ("Attachments", "[]")));
             Assert.That(MockHarness.Body(_h.WriteRequests.Single())["record"]!.AsObject().ContainsKey("Attachments"), Is.False);
         }
 
@@ -348,7 +347,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         // ---------------------------------------------------------------- ダウンロード
 
         Task<KintoneAttachmentFile?> DownloadAsync(string? module = "Order", string? id = "1", string? field = "Files", string? key = null)
-            => _h.Accessor.GetAttachmentAsync(_h.IO, _h.Design, module, id, field, key ?? FileKey(1));
+            => KintoneConnector.GetAttachmentAsync(_h.Accessor, _h.IO, _h.Design, module, id, field, key ?? FileKey(1));
 
         [Test]
         public async Task ダウンロードはレコードの名前と中身を返す()
@@ -406,8 +405,8 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         [Test]
         public async Task fileKeyが空や制御文字なら見つからない()
         {
-            Assert.That(await _h.Accessor.GetAttachmentAsync(_h.IO, _h.Design, "Order", "1", "Files", ""), Is.Null);
-            Assert.That(await _h.Accessor.GetAttachmentAsync(_h.IO, _h.Design, "Order", "1", "Files", FileKey(1) + "\n"), Is.Null);
+            Assert.That(await KintoneConnector.GetAttachmentAsync(_h.Accessor, _h.IO, _h.Design, "Order", "1", "Files", ""), Is.Null);
+            Assert.That(await KintoneConnector.GetAttachmentAsync(_h.Accessor, _h.IO, _h.Design, "Order", "1", "Files", FileKey(1) + "\n"), Is.Null);
             Assert.That(Downloads, Is.Empty);
         }
 
@@ -415,7 +414,6 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         public async Task kintoneでないモジュールは見つからない()
         {
             Assert.That(await DownloadAsync(module: "Local"), Is.Null);
-            Assert.That(_h.Inner.Calls, Is.Empty);
             Assert.That(Downloads, Is.Empty);
         }
 

@@ -143,9 +143,9 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
             {
                 null => null,
                 decimal d => JsonValue.Create(d),
-                DateOnly date => JsonValue.Create(KintoneQueryTranslator.FormatDate(date)),
-                TimeOnly time => JsonValue.Create(KintoneQueryTranslator.FormatTime(time)),
-                DateTime dateTime => JsonValue.Create(KintoneQueryTranslator.FormatDateTime(dateTime)),
+                DateOnly date => JsonValue.Create(KintoneQuery.FormatDate(date)),
+                TimeOnly time => JsonValue.Create(KintoneQuery.FormatTime(time)),
+                DateTime dateTime => JsonValue.Create(KintoneQuery.FormatDateTime(dateTime)),
                 var other => JsonValue.Create(Convert.ToString(other, CultureInfo.InvariantCulture)),
             };
         }
@@ -180,9 +180,9 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
                             bool b => b ? 1m : 0m,
                             string s when s.Length == 0 => (decimal?)null,
                             string s => decimal.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : throw InvalidValue(table, column, value),
-                            _ => KintoneQueryTranslator.ToDecimal(value),
+                            _ => KintoneQuery.ToDecimal(value),
                         };
-                        return number == null ? null : JsonValue.Create(KintoneQueryTranslator.NumberText(number.Value));
+                        return number == null ? null : JsonValue.Create(KintoneQuery.NumberText(number.Value));
                     }
                 case KintoneColumnKind.Date:
                 case KintoneColumnKind.Time:
@@ -190,14 +190,14 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
                     {
                         if (value is string { Length: 0 }) return null;
                         //クエリの値と同じ書式にする ("..." を外す)
-                        var literal = KintoneQueryTranslator.LiteralFor(column, value) ?? throw InvalidValue(table, column, value);
+                        var literal = KintoneQuery.LiteralFor(column, value) ?? throw InvalidValue(table, column, value);
                         return JsonValue.Create(literal[1..^1]);
                     }
                 default:
                     return JsonValue.Create(value switch
                     {
                         bool b => b ? "1" : "0",
-                        _ => KintoneQueryTranslator.KeyText(value),
+                        _ => KintoneQuery.KeyText(value),
                     });
             }
         }

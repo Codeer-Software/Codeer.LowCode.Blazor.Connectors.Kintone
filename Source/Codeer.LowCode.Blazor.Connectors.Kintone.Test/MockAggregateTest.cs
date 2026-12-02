@@ -329,12 +329,6 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             var expectedKey = bucket == DateBucket.Quarter ? new DateOnly(2026, 1, 1) : new DateOnly(2025, 4, 1);
             Assert.That(actual.Keys, Does.Contain(KeyText(expectedKey)));
             if (bucket == DateBucket.Quarter) Assert.That(actual.Keys, Does.Contain(KeyText(new DateOnly(2026, 7, 1))));
-
-            //本体が書く PostgreSQL の丸めの式 (時差を足し、年度の月を引いて切り、足し戻す)
-            var unit = bucket == DateBucket.Quarter ? "quarter" : "year";
-            Assert.That(_h.Sql.Sqls.Any(e => e.Replace(" ", "").Contains(
-                $"(date_trunc('{unit}',((\"Order\".\"DeliveryAt\"+interval'-300minutes')-interval'3months'))+interval'3months')", StringComparison.Ordinal)), Is.True,
-                string.Join("\n", _h.Sql.Sqls));
         }
 
         [Test]
@@ -363,12 +357,16 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         }
 
         [Test]
-        public void 日付の軸でないほかの日付の式は拒否する()
+        public void 日付でない列の日付の軸は拒否する()
         {
-            var e = Assert.ThrowsAsync<KintoneException>(() => _h.Accessor.QueryAsync(TestConnections.DataSourceName,
-                """select to_char("Order"."OrderDate", 'YYYY-MM') as "g0", count(*) as "m0" from "Order" group by to_char("Order"."OrderDate", 'YYYY-MM')""", new()))!;
+            //本体は日付・日時の列にだけ期間の丸めを付ける。文字の列に付いて来たら、丸めずに集計して返さない
+            var e = Assert.ThrowsAsync<KintoneException>(() => _h.Connector.AggregateAsync(new Codeer.LowCode.Blazor.DataIO.Connectors.ConnectorAggregateQuery
+            {
+                Source = Parts.Source("Order"),
+                Groups = { Parts.Group("OrderNo", bucket: DateBucket.Month) },
+                Measures = { Parts.Count() },
+            }))!;
             Assert.That(e.Kind, Is.EqualTo(KintoneErrorKind.NotSupported));
-            Assert.That(_h.DataRequests, Is.Empty);
         }
 
         [Test]

@@ -9,11 +9,10 @@ namespace LowCodeApp.Server.Infrastructure
 {
     public class DataService : IAuthenticationContext, IAsyncDisposable
     {
+        //kintone のデータソースはコネクター、それ以外は SQL。添付ファイルのダウンロードの口にもこれを渡す
         public DbAccessor DbAccess { get; }
         public TemporaryFileManager TemporaryFileManager { get; }
         public CustomizedModuleDataIO ModuleDataIO { get; }
-        //kintone のデータソースを受け持つアクセサ (添付ファイルのダウンロードで使う)
-        public KintoneDbAccessor Kintone { get; }
         //このリクエストが使うデザイン (最初に参照した時点の版に固定)
         public RequestDesign Design { get; }
         readonly IHttpContextAccessor? _httpContextAccessor;
@@ -23,12 +22,14 @@ namespace LowCodeApp.Server.Infrastructure
         {
             _httpContextAccessor = httpContextAccessor;
             Design = design ?? new RequestDesign();
-            DbAccess = new DbAccessor(SystemConfig.Instance.DataSources);
+            //kintone のデータソースはコネクターが受け持つ。アプリの定義は配られたデザインのメタ情報のファイルから読む
+            var metadataFile = KintoneMetadataFile.FromDeployedDesign(SystemConfig.Instance.DesignFileDirectory);
+            DbAccess = new DbAccessor(SystemConfig.Instance.DataSources)
+            {
+                Connectors = KintoneConnection.FromDataSources(SystemConfig.Instance.DataSources).Select(e => new KintoneConnector(e, metadataFile)).ToArray(),
+            };
             TemporaryFileManager = new TemporaryFileManager(DbAccess, SystemConfig.Instance.TemporaryFileTableInfo, FileStorageTable.Storages, this);
-            //kintone のデータソースはコネクターが、それ以外は DbAccess が受け持つ。アプリの定義は配られたデザインのメタ情報のファイルから読む
-            Kintone = new KintoneDbAccessor(DbAccess, KintoneConnection.FromDataSources(SystemConfig.Instance.DataSources),
-                KintoneMetadataFile.FromDeployedDesign(SystemConfig.Instance.DesignFileDirectory));
-            ModuleDataIO = new CustomizedModuleDataIO(Design.DesignData, this, Kintone, TemporaryFileManager);
+            ModuleDataIO = new CustomizedModuleDataIO(Design.DesignData, this, DbAccess, TemporaryFileManager);
         }
 
         //リクエストの外 (ジョブなど) で、そのユーザーの権限で使う DataService

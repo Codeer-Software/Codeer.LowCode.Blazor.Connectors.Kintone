@@ -41,7 +41,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test.Harness
     }
 
     /// <summary>
-    /// 本体の ModuleDataIO を KintoneDbAccessor (中身は FakeKintone) で動かす。データソース名は "KT"。
+    /// 本体の ModuleDataIO を KintoneConnector (中身は FakeKintone) で動かす。データソース名は "KT"。
     /// モジュール: Customer (Id = $id・Region へのリンク) / CustomerByCode (Id = 重複禁止の Code) / CustomerLocked ($revision で楽観ロック・IncrementVersion) /
     /// CustomerSoft (Deleted で論理削除) / CustomerSoftLocked (論理削除 + 楽観ロック) / CustomerCalc (計算・レコード番号) /
     /// CustomerWithCountry (Customer → Region → Country の 2 段) / Region (Id = Code) / Country (Id = $id) /
@@ -50,12 +50,11 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test.Harness
     public sealed class KintoneHarness : IDisposable
     {
         public FakeKintone Fake { get; } = new();
-        public RecordingDbAccessor Inner { get; } = new();
         public List<TimeSpan> Delays { get; } = new();
         internal KintoneConnection Connection { get; }
-        public KintoneDbAccessor Accessor { get; }
-        /// <summary>本体が組んだ SQL の記録 (ModuleDataIO はこれを通して Accessor を呼ぶ)。</summary>
-        public SqlLoggingDbAccessor Sql { get; }
+        public KintoneConnector Connector { get; }
+        /// <summary>ModuleDataIO に渡すアクセサ (kintone のデータソースは Connector)。</summary>
+        public TestDbAccessor Accessor { get; }
         public DesignData Design { get; }
         public ModuleDataIO IO { get; }
 
@@ -70,10 +69,10 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test.Harness
         {
             TestMetadata.AddForms(Fake);
             Connection = TestConnections.Create(Fake, Delays, edit);
-            Accessor = new KintoneDbAccessor(Inner, new[] { Connection }, metadataFile);
-            Sql = new SqlLoggingDbAccessor(Accessor);
+            Connector = new KintoneConnector(Connection, metadataFile);
+            Accessor = new TestDbAccessor(Connector);
             Design = CreateDesign();
-            IO = new ModuleDataIO(Design, new Auth(), Sql, null!);
+            IO = new ModuleDataIO(Design, new Auth(), Accessor, null!);
         }
 
         public void Dispose() => Fake.Dispose();

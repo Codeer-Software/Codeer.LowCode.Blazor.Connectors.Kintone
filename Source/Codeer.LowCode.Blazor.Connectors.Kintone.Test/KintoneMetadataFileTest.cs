@@ -227,9 +227,9 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             await KintoneMetadataFile.UpdateAsync(_connection, _directory);
 
             using var designer = new KintoneHarness(metadataFile: KintoneMetadataFile.FromProject(_directory));
-            var customer = (await designer.Accessor.GetCustomTableDefinitionsAsync(TestConnections.DataSourceName, "Customer"))!;
+            var customer = (await designer.Connector.GetTableDefinitionAsync("Customer"))!;
             Assert.That(customer.Columns.Select(e => e.Name), Does.Contain("CreditLimit"));
-            Assert.That((await designer.Accessor.GetCustomTableDefinitionsAsync(TestConnections.DataSourceName))!.Select(e => e.Name),
+            Assert.That((await designer.Connector.GetTableDefinitionsAsync()).Select(e => e.Name),
                 Is.EqualTo(new[] { "Customer", "Region", "Country", "Order" }));
             Assert.That(designer.Fake.Requests, Is.Empty);
         }
@@ -238,8 +238,8 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         public async Task プロジェクトにファイルが無ければアプリは無い()
         {
             using var designer = new KintoneHarness(metadataFile: KintoneMetadataFile.FromProject(_directory));
-            Assert.That(await designer.Accessor.GetCustomTableDefinitionsAsync(TestConnections.DataSourceName), Is.Empty);
-            var e = Assert.ThrowsAsync<KintoneException>(() => designer.Accessor.GetCustomTableDefinitionsAsync(TestConnections.DataSourceName, "Customer"))!;
+            Assert.That(await designer.Connector.GetTableDefinitionsAsync(), Is.Empty);
+            var e = Assert.ThrowsAsync<KintoneException>(() => designer.Connector.GetTableDefinitionAsync("Customer"))!;
             Assert.That(e.Kind, Is.EqualTo(KintoneErrorKind.NotFound));
             Assert.That(e.Message, Does.Contain("Update the kintone metadata (Tools menu of the designer)"));
             Assert.That(designer.Fake.Requests, Is.Empty);
@@ -251,9 +251,9 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             await KintoneMetadataFile.UpdateAsync(_connection, _directory);
 
             using var designer = new KintoneHarness(edit: s => s.Apps.RemoveAll(e => e.Name == "Country"), metadataFile: KintoneMetadataFile.FromProject(_directory));
-            Assert.That((await designer.Accessor.GetCustomTableDefinitionsAsync(TestConnections.DataSourceName))!.Select(e => e.Name),
+            Assert.That((await designer.Connector.GetTableDefinitionsAsync()).Select(e => e.Name),
                 Is.EqualTo(new[] { "Customer", "Region", "Order" }));
-            var e = Assert.ThrowsAsync<KintoneException>(() => designer.Accessor.GetCustomTableDefinitionsAsync(TestConnections.DataSourceName, "Country"))!;
+            var e = Assert.ThrowsAsync<KintoneException>(() => designer.Connector.GetTableDefinitionAsync("Country"))!;
             Assert.That(e.Message, Does.Contain("is not in Apps of the connection string"));
         }
 
@@ -318,7 +318,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         public async Task AppZipが無ければアプリは無い()
         {
             using var h = new KintoneHarness(metadataFile: KintoneMetadataFile.FromDeployedDesign(_directory));
-            Assert.That(await h.Accessor.GetCustomTableDefinitionsAsync(TestConnections.DataSourceName), Is.Empty);
+            Assert.That(await h.Connector.GetTableDefinitionsAsync(), Is.Empty);
             Assert.That(h.Fake.Requests, Is.Empty);
         }
 

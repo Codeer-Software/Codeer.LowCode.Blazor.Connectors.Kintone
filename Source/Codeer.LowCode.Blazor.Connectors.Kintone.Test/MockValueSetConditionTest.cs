@@ -66,7 +66,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             Assert.That(ids, Is.EqualTo(expected));
             var queries = h.ListReads(MockHarness.OrderApp).Select(MockHarness.Query).ToList();
             Assert.That(queries, Has.Count.GreaterThanOrEqualTo(3));
-            Assert.That(queries.Select(ValueCount), Is.All.LessThanOrEqualTo(KintoneQueryTranslator.JoinBatchSize));
+            Assert.That(queries.Select(ValueCount), Is.All.LessThanOrEqualTo(KintoneQuery.JoinBatchSize));
         }
 
         [Test]
@@ -123,10 +123,10 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             var orders = h.Records(MockHarness.OrderApp);
             bool Received(JsonObject c) => orders.Any(o => o.Text("CustomerCode") == c.Text("CustomerCode") && o.Text("Stage") == "受注");
             var expected = customers.Where(Received).Select(e => e.Text("CustomerCode")!).OrderByDescending(e => e, StringComparer.Ordinal).ToList();
-            Assert.That(expected, Has.Count.GreaterThan(KintoneQueryTranslator.JoinBatchSize));
+            Assert.That(expected, Has.Count.GreaterThan(KintoneQuery.JoinBatchSize));
             Assert.That(ids, Is.EqualTo(expected));
             Assert.That(notIds, Is.EqualTo(customers.Where(e => !Received(e)).Select(e => e.Text("CustomerCode")!).OrderByDescending(e => e, StringComparer.Ordinal)));
-            Assert.That(h.ListReads(MockHarness.CustomerApp).Select(MockHarness.Query).Select(ValueCount), Is.All.LessThanOrEqualTo(KintoneQueryTranslator.JoinBatchSize));
+            Assert.That(h.ListReads(MockHarness.CustomerApp).Select(MockHarness.Query).Select(ValueCount), Is.All.LessThanOrEqualTo(KintoneQuery.JoinBatchSize));
         }
 
         [TestCase(3)]
@@ -146,7 +146,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             Assert.That(expected, Has.Count.EqualTo(10));
             Assert.That(result.TotalCount, Is.EqualTo(10));
             Assert.That(result.Items.Select(Id), Is.EqualTo(expected));
-            Assert.That(h.ListReads(MockHarness.OrderApp).Select(MockHarness.Query).Select(ValueCount), Is.All.LessThanOrEqualTo(KintoneQueryTranslator.JoinBatchSize));
+            Assert.That(h.ListReads(MockHarness.OrderApp).Select(MockHarness.Query).Select(ValueCount), Is.All.LessThanOrEqualTo(KintoneQuery.JoinBatchSize));
         }
 
         // ---------------------------------------------------------------- MaxRows

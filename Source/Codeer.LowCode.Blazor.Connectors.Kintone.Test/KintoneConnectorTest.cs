@@ -1,6 +1,7 @@
 using Codeer.LowCode.Blazor.Connectors.Kintone.Server;
 using Codeer.LowCode.Blazor.Connectors.Kintone.Test.Harness;
 using Codeer.LowCode.Blazor.DataIO;
+using Codeer.LowCode.Blazor.DataIO.Connectors;
 using Codeer.LowCode.Blazor.DataIO.Db;
 using Codeer.LowCode.Blazor.DesignLogic;
 using Codeer.LowCode.Blazor.Repository;
@@ -11,13 +12,14 @@ using System.Net;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using static Codeer.LowCode.Blazor.Connectors.Kintone.Test.Harness.Parts;
 
 namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
 {
-    /// <summary>本体の ModuleDataIO を通して (本体が実際に組む SQL を読み替えて)、kintone への要求と戻りを確かめる。</summary>
+    /// <summary>本体の ModuleDataIO を通して (本体が実際に組む部品をコネクターに渡して)、kintone への要求と戻りを確かめる。</summary>
     [SetUICulture("en-US")]
     [NonParallelizable]
-    public class KintoneDbAccessorTest
+    public class KintoneConnectorTest
     {
         KintoneHarness _h = null!;
 
@@ -31,7 +33,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
 
         static string Text(JsonNode? node) => node!.ToJsonString(Relaxed);
 
-        static FieldValueMatchCondition Value(string variable, MatchComparison comparison, object? value)
+        static FieldValueMatchCondition Match(string variable, MatchComparison comparison, object? value)
             => new() { SearchTargetVariable = variable, Comparison = comparison, Value = value == null ? new NullValue() : MultiTypeValue.Create(value) };
 
         static T? Field<T>(ModuleData data, string name) where T : FieldDataBase
@@ -57,26 +59,26 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
 
             var condition = new SearchCondition("Customer") { LimitCount = 2 };
             condition.Condition = MultiMatchCondition.And(
-                Value("Name.Value", MatchComparison.Like, "ab%c"),
-                Value("IsActive.Value", MatchComparison.Equal, false),
-                Value("CreditLimit.Value", MatchComparison.GreaterThanOrEqual, 10m),
-                Value("StartDate.Value", MatchComparison.LessThan, new DateOnly(2026, 1, 2)));
+                Match("Name.Value", MatchComparison.Like, "ab%c"),
+                Match("IsActive.Value", MatchComparison.Equal, false),
+                Match("CreditLimit.Value", MatchComparison.GreaterThanOrEqual, 10m),
+                Match("StartDate.Value", MatchComparison.LessThan, new DateOnly(2026, 1, 2)));
             condition.SortConditions.Add(new SortCondition { Variable = "Name.Value", IsDescending = true });
 
             //ページは 0 始まり。3 ページ目 = offset 4 (偽物は条件で絞らないので、5 件目と 6 件目が返る)
             var result = await _h.IO.GetListAsync(condition, 2);
 
             const string filter = "Name like \"ab%c\" and IsActive = 0 and (CreditLimit >= 10 and CreditLimit != \"\") and (StartDate < \"2026-01-02\" and StartDate != \"\")";
-            var reads = _h.Fake.ReadRequests;
-            Assert.That(reads.Select(e => e.App), Is.EqualTo(new long?[] { TestMetadata.CustomerApp, TestMetadata.CustomerApp, TestMetadata.RegionApp }));
+            var all = _h.Fake.ReadRequests;
+            Assert.That(all.Select(e => e.App).OrderBy(e => e), Is.EqualTo(new long?[] { TestMetadata.CustomerApp, TestMetadata.CustomerApp, TestMetadata.RegionApp }));
+            //本体は一覧と件数を 1 回の読み出しで求める。kintone へは一覧の要求と件数の要求に分ける
+            var reads = new[] { all.Single(e => e.App == TestMetadata.CustomerApp && e.WantsTotalCount), all.Single(e => e.App == TestMetadata.CustomerApp && !e.WantsTotalCount), all.Single(e => e.App == TestMetadata.RegionApp) };
 
             //件数 (1 件だけ読んで totalCount)
-            Assert.That(reads[0].WantsTotalCount, Is.True);
             Assert.That(reads[0].Query, Is.EqualTo(filter + " limit 1"));
             Assert.That(reads[0].Fields, Is.EqualTo(new[] { "$id" }));
 
             //一覧 (並びの最後に $id・offset はページ × 件数)
-            Assert.That(reads[1].WantsTotalCount, Is.False);
             Assert.That(reads[1].Query, Is.EqualTo(filter + " order by Name desc, $id asc limit 2 offset 4"));
             Assert.That(reads[1].Fields, Is.EqualTo(new[] { "$id", "Code", "Name", "Note", "CreditLimit", "IsActive", "StartDate", "OpenTime", "LastContact", "Rank", "Tags", "RegionCode" }));
             Assert.That(reads[1].Header("X-HTTP-Method-Override"), Is.EqualTo("GET"));
@@ -106,19 +108,14 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             Assert.That(((BooleanFieldData)second["IsActive"]).Value, Is.False);
             Assert.That(Field<NumberFieldData>(result.Items[1], "CreditLimit")?.Value, Is.Null);
             Assert.That(Field<LinkFieldData>(result.Items[1], "Region")?.Value, Is.Null.Or.Empty);
-
-            //kintone のデータソースは包んだ IDbAccessor に渡らない
-            Assert.That(_h.Inner.DataSourceCalls, Is.Empty);
         }
 
         [Test]
-        public async Task 本体のSQLのIDと版の列は引用符つきのまま通る()
+        public async Task IDと版の列を読める()
         {
             _h.Fake.Records[TestMetadata.CustomerApp] = new() { KintoneHarness.CustomerRecord(5, "A", revision: 3) };
             var result = await _h.IO.GetListAsync(new SearchCondition("CustomerLocked"), 0);
 
-            var select = _h.Sql.Sqls.Single(e => e.StartsWith("select \"CustomerLocked\".", StringComparison.Ordinal) || e.Contains("from \"Customer\""));
-            Assert.That(select, Does.Contain("\"Customer\".\"$id\"").And.Contain("\"Customer\".\"$revision\""));
             Assert.That(_h.ListReads(TestMetadata.CustomerApp).Single().Fields, Is.EquivalentTo(new[] { "$id", "Name", "$revision" }));
             var row = result.Items.Single();
             Assert.That(Field<IdFieldData>(row, "Id")!.Value, Is.EqualTo("5"));
@@ -129,12 +126,10 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         public async Task 並びの無い全部の読み出しはIDの順に前の最後のIDより大きいで読み進める()
         {
             _h.Fake.Records[TestMetadata.CustomerApp] = Customers(1100);
-            var rows = await _h.Accessor.QueryAsync(TestConnections.DataSourceName,
-                """select "Customer"."$id" as "id","Customer"."Name" as "name" from "Customer" where "Customer"."Name" <> @p0""",
-                new() { ["@p0"] = new ParamAndRawDbTypeName { Value = "x" } });
+            var rows = (await _h.Connector.SelectAsync(Select("Customer", new[] { "$id", "Name" }, Ne("Name", "x")))).Rows;
 
             Assert.That(rows, Has.Count.EqualTo(1100));
-            Assert.That(rows[1099]["id"], Is.EqualTo(1100m));
+            Assert.That(rows[1099][0], Is.EqualTo(1100m));
             Assert.That(_h.ListReads(TestMetadata.CustomerApp).Select(e => e.Query), Is.EqualTo(new[]
             {
                 "(Name != \"x\" and Name != \"\") order by $id asc limit 500",
@@ -204,36 +199,36 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
                 return index <= 0 ? null : query[..index].TrimEnd();
             }
 
-            Assert.That(await FilterOf(Value("Name.Value", MatchComparison.Equal, "A")), Is.EqualTo("Name = \"A\""));
-            Assert.That(await FilterOf(Value("Name.Value", MatchComparison.NotEqual, "A")), Is.EqualTo("(Name != \"A\" and Name != \"\")"));
-            Assert.That(await FilterOf(Value("CreditLimit.Value", MatchComparison.LessThan, 1m)), Is.EqualTo("(CreditLimit < 1 and CreditLimit != \"\")"));
-            Assert.That(await FilterOf(Value("CreditLimit.Value", MatchComparison.LessThanOrEqual, 1.50m)), Is.EqualTo("(CreditLimit <= 1.5 and CreditLimit != \"\")"));
-            Assert.That(await FilterOf(Value("CreditLimit.Value", MatchComparison.GreaterThan, 1m)), Is.EqualTo("(CreditLimit > 1 and CreditLimit != \"\")"));
-            Assert.That(await FilterOf(Value("Name.Value", MatchComparison.Equal, null)), Is.EqualTo("Name = \"\""));
-            Assert.That(await FilterOf(Value("Name.Value", MatchComparison.NotEqual, null)), Is.EqualTo("Name != \"\""));
-            Assert.That(await FilterOf(Value("Note.Value", MatchComparison.Equal, null)), Is.EqualTo("Note is empty"));
-            Assert.That(await FilterOf(Value("Rank.Value", MatchComparison.Equal, "A")), Is.EqualTo("Rank in (\"A\")"));
-            Assert.That(await FilterOf(Value("Rank.Value", MatchComparison.Equal, null)), Is.EqualTo("Rank in (\"\")"));
-            Assert.That(await FilterOf(Value("LastContact.Value", MatchComparison.GreaterThanOrEqual, new DateTime(2026, 3, 4, 5, 6, 7))),
+            Assert.That(await FilterOf(Match("Name.Value", MatchComparison.Equal, "A")), Is.EqualTo("Name = \"A\""));
+            Assert.That(await FilterOf(Match("Name.Value", MatchComparison.NotEqual, "A")), Is.EqualTo("(Name != \"A\" and Name != \"\")"));
+            Assert.That(await FilterOf(Match("CreditLimit.Value", MatchComparison.LessThan, 1m)), Is.EqualTo("(CreditLimit < 1 and CreditLimit != \"\")"));
+            Assert.That(await FilterOf(Match("CreditLimit.Value", MatchComparison.LessThanOrEqual, 1.50m)), Is.EqualTo("(CreditLimit <= 1.5 and CreditLimit != \"\")"));
+            Assert.That(await FilterOf(Match("CreditLimit.Value", MatchComparison.GreaterThan, 1m)), Is.EqualTo("(CreditLimit > 1 and CreditLimit != \"\")"));
+            Assert.That(await FilterOf(Match("Name.Value", MatchComparison.Equal, null)), Is.EqualTo("Name = \"\""));
+            Assert.That(await FilterOf(Match("Name.Value", MatchComparison.NotEqual, null)), Is.EqualTo("Name != \"\""));
+            Assert.That(await FilterOf(Match("Note.Value", MatchComparison.Equal, null)), Is.EqualTo("Note is empty"));
+            Assert.That(await FilterOf(Match("Rank.Value", MatchComparison.Equal, "A")), Is.EqualTo("Rank in (\"A\")"));
+            Assert.That(await FilterOf(Match("Rank.Value", MatchComparison.Equal, null)), Is.EqualTo("Rank in (\"\")"));
+            Assert.That(await FilterOf(Match("LastContact.Value", MatchComparison.GreaterThanOrEqual, new DateTime(2026, 3, 4, 5, 6, 7))),
                 Is.EqualTo("(LastContact >= \"2026-03-04T05:06:07Z\" and LastContact != \"\")"));
-            Assert.That(await FilterOf(Value("OpenTime.Value", MatchComparison.Equal, new TimeOnly(9, 30))), Is.EqualTo("OpenTime = \"09:30\""));
-            Assert.That(await FilterOf(Value("Region.Value", MatchComparison.In, new List<string> { "R1", "R2" })),
+            Assert.That(await FilterOf(Match("OpenTime.Value", MatchComparison.Equal, new TimeOnly(9, 30))), Is.EqualTo("OpenTime = \"09:30\""));
+            Assert.That(await FilterOf(Match("Region.Value", MatchComparison.In, new List<string> { "R1", "R2" })),
                 Is.EqualTo("RegionCode = \"R1\" or RegionCode = \"R2\""));
-            Assert.That(await FilterOf(Value("Name.Value", MatchComparison.Like, "O\"Ne_il\\")), Is.EqualTo("Name like \"O\\\"Ne_il\\\\\""));
-            Assert.That(await FilterOf(Value("Id.Value", MatchComparison.Equal, "5")), Is.EqualTo("$id = 5"));
+            Assert.That(await FilterOf(Match("Name.Value", MatchComparison.Like, "O\"Ne_il\\")), Is.EqualTo("Name like \"O\\\"Ne_il\\\\\""));
+            Assert.That(await FilterOf(Match("Id.Value", MatchComparison.Equal, "5")), Is.EqualTo("$id = 5"));
 
             var or = new MultiMatchCondition { IsOrMatch = true };
-            or.Children.Add(Value("Name.Value", MatchComparison.Equal, "A"));
-            or.Children.Add(Value("Name.Value", MatchComparison.Equal, "B"));
+            or.Children.Add(Match("Name.Value", MatchComparison.Equal, "A"));
+            or.Children.Add(Match("Name.Value", MatchComparison.Equal, "B"));
             var not = new MultiMatchCondition { IsNot = true };
-            not.Children.Add(Value("CreditLimit.Value", MatchComparison.Equal, 0m));
+            not.Children.Add(Match("CreditLimit.Value", MatchComparison.Equal, 0m));
             Assert.That(await FilterOf(MultiMatchCondition.And(or, not)), Is.EqualTo("(Name = \"A\" or Name = \"B\") and (CreditLimit != 0 and CreditLimit != \"\")"));
         }
 
         [Test]
         public async Task 必ず偽の条件は要求を送らずに0行()
         {
-            var result = await _h.IO.GetListAsync(new SearchCondition("Customer") { Condition = Value("Region.Value", MatchComparison.In, new List<string>()), LimitCount = 10 }, 0);
+            var result = await _h.IO.GetListAsync(new SearchCondition("Customer") { Condition = Match("Region.Value", MatchComparison.In, new List<string>()), LimitCount = 10 }, 0);
             Assert.That(result.Items, Is.Empty);
             Assert.That(result.TotalCount, Is.EqualTo(0));
             Assert.That(_h.Fake.DataRequests, Is.Empty);
@@ -273,9 +268,6 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             Assert.That(region.Fields, Does.Contain("Code").And.Contain("RegionName").And.Contain("CountryId"));
             var country = _h.ListReads(TestMetadata.CountryApp).Single();
             Assert.That(country.Query, Is.EqualTo("$id in (1) order by $id asc limit 500"));
-
-            //本体の SQL は結合先の $id を引用符つきで書く
-            Assert.That(_h.Sql.Sqls.Last(e => e.StartsWith("select", StringComparison.Ordinal)), Does.Match("\"Country_[0-9]+\"\\.\"\\$id\""));
         }
 
         [Test]
@@ -285,7 +277,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             _h.Fake.Records[TestMetadata.CustomerApp] = new() { KintoneHarness.CustomerRecord(1, "A", "R1") };
 
             //リンク先のリンク (Region.Country) の値 = 地域の CountryId
-            var result = await _h.IO.GetListAsync(new SearchCondition("CustomerWithCountry") { Condition = Value("Region.Country.Value", MatchComparison.Equal, "1"), LimitCount = 10 }, 0);
+            var result = await _h.IO.GetListAsync(new SearchCondition("CustomerWithCountry") { Condition = Match("Region.Country.Value", MatchComparison.Equal, "1"), LimitCount = 10 }, 0);
 
             Assert.That(result.Items, Has.Count.EqualTo(1));
             var regionReads = _h.ListReads(TestMetadata.RegionApp);
@@ -298,7 +290,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         [Test]
         public async Task 日時の列から日付の列への結合は0時の日時を日付として突き合わせる()
         {
-            //結合元 = 最終連絡 (日時)、結合先 = 取引開始日 (日付)。PostgreSQL と同じく 0:00 の日時だけがその日と等しい
+            //結合元 = 最終連絡 (日時)、結合先 = 取引開始日 (日付)。0:00 の日時だけがその日と等しい
             _h.Fake.Records[TestMetadata.CustomerApp] = new()
             {
                 FakeKintone.Record(1, 1, ("Name", "SINGLE_LINE_TEXT", "A"), ("LastContact", "DATETIME", "2026-04-01T15:00:00Z")),
@@ -308,11 +300,13 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
                 FakeKintone.Record(5, 1, ("Name", "SINGLE_LINE_TEXT", "E"), ("StartDate", "DATE", "2026-04-01")),
             };
 
-            var rows = await _h.Accessor.QueryAsync(TestConnections.DataSourceName, """
-                select "Customer"."Name" as "name","c_1"."Name" as "joined" from "Customer" left join "Customer" as "c_1" on "Customer"."LastContact"="c_1"."StartDate"
-                """, new());
+            var rows = (await _h.Connector.SelectAsync(new ConnectorSelectQuery
+            {
+                Source = Source("Customer", null, Join(1, "Customer", "LastContact", "StartDate")),
+                Columns = { Col("Name"), Col("Name", 1) },
+            })).Rows;
 
-            Assert.That(rows.Select(e => ((string)e["name"], (string?)e["joined"])), Is.EqualTo(new (string, string?)[]
+            Assert.That(rows.Select(e => ((string)e[0]!, (string?)e[1])), Is.EqualTo(new (string, string?)[]
             {
                 ("A", null), ("B", "E"), ("C", null), ("D", null), ("E", null),
             }));
@@ -342,7 +336,6 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
 
             Assert.That(result.ExceptionMessage, Is.Empty);
             Assert.That(result.DestinationId, Is.EqualTo("101"));
-            Assert.That(_h.Sql.Sqls, Has.Some.Match("^insert into \"Customer\".*returning \"\\$id\""));
 
             var post = _h.Fake.WriteRequests.Single();
             Assert.That(post.IsCreate, Is.True);
@@ -357,7 +350,6 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             Assert.That(Text(record["OpenTime"]), Is.EqualTo("""{"value":"09:30"}"""));
             Assert.That(Text(record["LastContact"]), Is.EqualTo("""{"value":"2026-03-04T05:06:07Z"}"""));
             Assert.That(Text(record["RegionCode"]), Is.EqualTo("""{"value":"R1"}"""));
-            Assert.That(_h.Inner.DataSourceCalls, Is.Empty);
         }
 
         [Test]
@@ -406,7 +398,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         }
 
         [Test]
-        public async Task 一括追加は1件ずつPOSTし途中で失敗したら作成済みの件数とキーを返す()
+        public async Task まとめた追加は1件ずつPOSTし途中で失敗したら書き込み済みのレコードを結果に載せる()
         {
             var threshold = ModuleDataIO.BulkAddThreshold;
             ModuleDataIO.BulkAddThreshold = 1;
@@ -423,13 +415,12 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
 
                 var results = await SubmitAsync(new ModuleSubmitData { ModuleName = "Customer", Add = adds, NoTemporaryIdResolution = true });
 
-                var message = results.Single().ExceptionMessage;
-                Assert.That(message, Does.Contain("1 of 3 records had been created (keys: 101)"));
-                Assert.That(message, Does.Contain("Validation failed."));
+                var result = results.Single();
+                Assert.That(result.ExceptionMessage, Does.Contain("Validation failed."));
                 //失敗したところで止める
                 Assert.That(_h.Fake.WriteRequests.Select(e => e.Json!["record"]!["Name"]!["value"]!.GetValue<string>()), Is.EqualTo(new[] { "A", "B" }));
-                //本体は複数行の insert を 1 回組む
-                Assert.That(_h.Sql.Sqls.Count(e => e.StartsWith("insert", StringComparison.Ordinal)), Is.EqualTo(1));
+                //kintone はトランザクションに入らない。作成済みの 1 件は残るので、本体が「取り消されないレコード」として結果に載せる
+                Assert.That(result.UnrevertedRecords.Select(e => (e.ModuleName, e.Id, e.Kind)), Is.EqualTo(new[] { ("Customer", "101", ChangedRecordKind.Add) }));
             }
             finally
             {
@@ -438,7 +429,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         }
 
         [Test]
-        public async Task 一括追加は全部作れれば成功()
+        public async Task まとめた追加は全部作れれば成功()
         {
             var threshold = ModuleDataIO.BulkAddThreshold;
             ModuleDataIO.BulkAddThreshold = 1;
@@ -483,7 +474,6 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             var put = _h.Fake.DataRequests.Single();
             Assert.That(put.IsUpdate, Is.True);
             Assert.That(put.Body, Is.EqualTo("""{"app":11,"id":"5","record":{"Name":{"value":null},"CreditLimit":{"value":"0"}}}"""));
-            Assert.That(_h.Inner.DataSourceCalls, Is.Empty);
         }
 
         [Test]
@@ -505,10 +495,9 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         {
             _h.Fake.Records[TestMetadata.CustomerApp] = new() { KintoneHarness.CustomerRecord(7, "A", code: "C-1") };
 
-            var count = await _h.Accessor.ExecuteAsync(TestConnections.DataSourceName, """update "Customer" set "Code"=@p0,"Name"=@p1 where "Code"=@pid0""",
-                new() { ["@p0"] = "C-2", ["@p1"] = "B", ["@pid0"] = "C-1" });
+            var updated = await _h.Connector.UpdateAsync(Update("Customer", ("Code", "C-1"), ("Code", "C-2"), ("Name", "B")));
 
-            Assert.That(count, Is.EqualTo(1));
+            Assert.That(updated, Is.True);
             var requests = _h.Fake.DataRequests;
             Assert.That(requests[0].Query, Is.EqualTo("Code in (\"C-1\") limit 2"));
             Assert.That(requests[0].Fields, Is.EqualTo(new[] { "$id", "Code" }));
@@ -531,10 +520,9 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         {
             _h.Fake.Records[TestMetadata.CustomerApp] = FoundByKey(found);
 
-            var count = await _h.Accessor.ExecuteAsync(TestConnections.DataSourceName, """update "Customer" set "Code"=@p0,"Name"=@p1 where "Code"=@pid0""",
-                new() { ["@p0"] = "C-2", ["@p1"] = "B", ["@pid0"] = "C-1" });
+            var updated = await _h.Connector.UpdateAsync(Update("Customer", ("Code", "C-1"), ("Code", "C-2"), ("Name", "B")));
 
-            Assert.That(count, Is.EqualTo(0));
+            Assert.That(updated, Is.False);
             Assert.That(_h.Fake.ReadRequests.Single().Query, Is.EqualTo("Code in (\"C-1\") limit 2"));
             Assert.That(_h.Fake.WriteRequests, Is.Empty);
         }
@@ -542,17 +530,15 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         [Test]
         public async Task 同じ値でIdの列を書くのは送らない()
         {
-            var count = await _h.Accessor.ExecuteAsync(TestConnections.DataSourceName, """update "Customer" set "Code"=@p0,"Name"=@p1 where "Code"=@pid0""",
-                new() { ["@p0"] = "C-1", ["@p1"] = "B", ["@pid0"] = "C-1" });
-            Assert.That(count, Is.EqualTo(1));
+            var updated = await _h.Connector.UpdateAsync(Update("Customer", ("Code", "C-1"), ("Code", "C-1"), ("Name", "B")));
+            Assert.That(updated, Is.True);
             Assert.That(_h.Fake.DataRequests.Single().Body, Is.EqualTo("""{"app":11,"updateKey":{"field":"Code","value":"C-1"},"record":{"Name":{"value":"B"}}}"""));
         }
 
         [Test]
         public void 重複禁止でないフィールドでは書き込めない()
         {
-            var e = Assert.ThrowsAsync<KintoneException>(() => _h.Accessor.ExecuteAsync(TestConnections.DataSourceName, """update "Customer" set "Name"=@p0 where "Name"=@pid0""",
-                new() { ["@p0"] = "B", ["@pid0"] = "A" }))!;
+            var e = Assert.ThrowsAsync<KintoneException>(() => _h.Connector.UpdateAsync(Update("Customer", ("Name", "A"), ("Name", "B"))))!;
             Assert.That(e.Message, Does.Contain("cannot be identified by field 'Name'"));
             Assert.That(_h.Fake.DataRequests, Is.Empty);
         }
@@ -586,13 +572,12 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         //楽観ロックつきのモジュールを読んで、名前を変えて送る
         async Task<ModuleSubmitResult> UpdateLockedAsync(string name)
         {
-            var row = (await _h.IO.GetListAsync(new SearchCondition("CustomerLocked") { Condition = Value("Id.Value", MatchComparison.Equal, "5") }, 0)).Items.Single();
+            var row = (await _h.IO.GetListAsync(new SearchCondition("CustomerLocked") { Condition = Match("Id.Value", MatchComparison.Equal, "5") }, 0)).Items.Single();
             var update = new ModuleData { Name = "CustomerLocked" };
             update.Fields["Id"] = row.Fields["Id"];
             update.Fields["Name"] = new TextFieldData { Value = name };
             update.Fields[SystemFieldNames.OptimisticLocking] = row.Fields[SystemFieldNames.OptimisticLocking];
             _h.Fake.ClearRequests();
-            _h.Sql.Log.Clear();
             return (await SubmitAsync(new ModuleSubmitData { ModuleName = "CustomerLocked", Id = "5", Update = new() { update } })).Single();
         }
 
@@ -604,11 +589,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             var result = await UpdateLockedAsync("X");
 
             Assert.That(result.ExceptionMessage, Is.Empty);
-            //本体は版を 1 つ進める SET と、今の版の条件を書く
-            var sql = _h.Sql.Sqls.Single(e => e.StartsWith("update", StringComparison.Ordinal));
-            Assert.That(sql, Does.Match("set .*\"\\$revision\"=@").And.EndWith("\"$revision\"=@poptimistic_current"));
-            Assert.That(sql, Does.Contain("where \"$id\"=@pid0"));
-            //kintone には版の一致を revision で渡し、版は kintone が進める
+            //本体は版を 1 つ進めた値を書く値に入れ、今の版を楽観ロックの値として渡す。kintone には版の一致を revision で渡し、版は kintone が進める
             var put = _h.Fake.DataRequests.Single();
             Assert.That(put.Body, Is.EqualTo("""{"app":11,"id":"5","revision":"3","record":{"Name":{"value":"X"}}}"""));
         }
@@ -622,9 +603,9 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             var result = await UpdateLockedAsync("X");
 
             Assert.That(result.ExceptionMessage, Is.EqualTo("The record has been updated by another user. Reload it and try again"));
-            //本体が行の有無を数えて確かめる (キーだけの条件)
-            var count = _h.Fake.ReadRequests.Single(e => e.WantsTotalCount);
-            Assert.That(count.Query, Is.EqualTo("$id = 5 limit 1"));
+            //本体が行の有無を 1 行だけ読んで確かめる (キーだけの条件)
+            var exists = _h.Fake.ReadRequests.Last();
+            Assert.That(exists.Query, Does.StartWith("$id = 5 ").And.EndWith(" limit 1"), exists.Query);
         }
 
         [Test]
@@ -653,7 +634,6 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             var delete = _h.Fake.DataRequests.Single();
             Assert.That(delete.IsDelete, Is.True);
             Assert.That(delete.Url, Is.EqualTo(FakeKintone.ApiUrl + "/records.json?app=11&ids%5B0%5D=5"));
-            Assert.That(_h.Sql.Sqls.Single(e => e.StartsWith("delete", StringComparison.Ordinal)), Is.EqualTo("delete from \"Customer\" where \"$id\"=@pid0"));
         }
 
         [Test]
@@ -682,9 +662,8 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             Assert.That(results.Single().ExceptionMessage, Is.Empty);
             Assert.That(_h.Fake.ReadRequests.Single().Query, Is.EqualTo("Code in (\"C-1\") limit 2"));
             Assert.That(_h.Fake.WriteRequests, Is.Empty);
-            //削除の SQL の行数も 0 (0 行として返す)
-            var count = await _h.Accessor.ExecuteAsync(TestConnections.DataSourceName, _h.Sql.Sqls.Single(e => e.StartsWith("delete", StringComparison.Ordinal)), new() { ["@pid0"] = "C-1" });
-            Assert.That(count, Is.EqualTo(0));
+            //コネクターを直接呼んでも送らない (例外にもしない)
+            await _h.Connector.DeleteAsync(Delete("Customer", "Code", "C-1"));
             Assert.That(_h.Fake.WriteRequests, Is.Empty);
         }
 
@@ -751,6 +730,99 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             Assert.That(data[1].Body, Is.EqualTo("""{"app":11,"id":"5","revision":"3","record":{"Deleted":{"value":"1"}}}"""));
         }
 
+        // ---------------------------------------------------------------- 書き込みの部品 (コネクターを直接呼ぶ)
+
+        [Test]
+        public async Task 追加の戻り値はIdの列の型の値()
+        {
+            //レコード ID は数値 (読み出しで返すのと同じ decimal)
+            var ids = await _h.Connector.InsertAsync(Insert("Customer", "$id", ("Name", "A"), ("$revision", 1m)));
+            Assert.That(ids, Is.EqualTo(new object[] { 101m }));
+            //版 ($revision) は送らない
+            Assert.That(Text(_h.Fake.WriteRequests.Single().Json!["record"]), Is.EqualTo("""{"Name":{"value":"A"}}"""));
+
+            //重複禁止のフィールドは送った値
+            ids = await _h.Connector.InsertAsync(Insert("Customer", "Code", ("Code", "C-9"), ("Name", "B")));
+            Assert.That(ids, Is.EqualTo(new object[] { "C-9" }));
+        }
+
+        [Test]
+        public void Idの値の無い追加と複合キーとレコードを決められない列は拒否()
+        {
+            var noValue = Assert.ThrowsAsync<KintoneException>(() => _h.Connector.InsertAsync(Insert("Customer", "Code", ("Name", "A"))))!;
+            Assert.That(noValue.Message, Does.Contain("'Code'").And.Contain("is required"));
+
+            var composite = new ConnectorInsertCommand { Table = "Customer", IdColumnNames = { "Code", "Name" }, Values = { Parts.Value("Name", "A") } };
+            Assert.That(Assert.ThrowsAsync<KintoneException>(() => _h.Connector.InsertAsync(composite))!.Message, Does.Contain("composite key"));
+
+            var notKey = Assert.ThrowsAsync<KintoneException>(() => _h.Connector.InsertAsync(Insert("Customer", "Name", ("Name", "A"))))!;
+            Assert.That(notKey.Message, Does.Contain("cannot be identified by field 'Name'"));
+            Assert.That(_h.Fake.DataRequests, Is.Empty);
+        }
+
+        [Test]
+        public void キーの無い書き込みと複合キーの書き込みは拒否()
+        {
+            var twoKeys = Update("Customer", ("$id", 5m), ("Name", "B"));
+            twoKeys.Key.Add(Parts.Value("Code", "C-1"));
+            Assert.That(Assert.ThrowsAsync<KintoneException>(() => _h.Connector.UpdateAsync(twoKeys))!.Message, Does.Contain("composite key"));
+            Assert.That(Assert.ThrowsAsync<KintoneException>(() => _h.Connector.UpdateAsync(Update("Customer", ("$id", null), ("Name", "B"))))!.Message, Does.Contain("is missing"));
+            Assert.That(Assert.ThrowsAsync<KintoneException>(() => _h.Connector.DeleteAsync(Delete("Customer", "$id", null)))!.Message, Does.Contain("is missing"));
+            Assert.That(Assert.ThrowsAsync<KintoneException>(() => _h.Connector.DeleteAsync(new ConnectorDeleteCommand { Table = "Customer" }))!.Message, Does.Contain("composite key"));
+            Assert.That(_h.Fake.DataRequests, Is.Empty);
+        }
+
+        [Test]
+        public async Task 版が空の楽観ロックと数字でない版に合う行は無い()
+        {
+            foreach (var version in new object?[] { null, "", "abc" })
+            {
+                var update = Update("Customer", ("$id", 5m), ("Name", "B"));
+                update.ExpectedVersion = Parts.Value("$revision", version);
+                Assert.That(await _h.Connector.UpdateAsync(update), Is.False);
+            }
+            Assert.That(_h.Fake.DataRequests, Is.Empty);
+        }
+
+        [Test]
+        public async Task kintoneの版でない列の楽観ロックは条件に入れて先に確かめる()
+        {
+            _h.Fake.Records[TestMetadata.CustomerApp] = new() { KintoneHarness.CustomerRecord(5, "A") };
+            var update = Update("Customer", ("$id", 5m), ("Name", "B"));
+            update.ExpectedVersion = Parts.Value("CreditLimit", 3m);
+
+            Assert.That(await _h.Connector.UpdateAsync(update), Is.True);
+
+            var data = _h.Fake.DataRequests;
+            Assert.That(data, Has.Count.EqualTo(2));
+            Assert.That(data[0].WantsTotalCount, Is.True);
+            Assert.That(data[0].Query, Is.EqualTo("$id = 5 and CreditLimit = 3 limit 1"));
+            //kintone の revision は付けない
+            Assert.That(data[1].Body, Is.EqualTo("""{"app":11,"id":"5","record":{"Name":{"value":"B"}}}"""));
+
+            //空の版は「列が空」の条件。合う行が無ければ送らない
+            _h.Fake.ClearRequests();
+            _h.Fake.Override(e => e.WantsTotalCount, _ => FakeKintone.RecordsResponse(Array.Empty<JsonObject>(), 0), 5);
+            update.ExpectedVersion = Parts.Value("CreditLimit", null);
+            Assert.That(await _h.Connector.UpdateAsync(update), Is.False);
+            Assert.That(_h.Fake.ReadRequests.Single().Query, Is.EqualTo("$id = 5 and CreditLimit = \"\" limit 1"));
+            Assert.That(_h.Fake.WriteRequests, Is.Empty);
+        }
+
+        [Test]
+        public async Task 書き込みの条件はキーと並べて先に確かめる()
+        {
+            _h.Fake.Records[TestMetadata.CustomerApp] = new() { KintoneHarness.CustomerRecord(5, "A") };
+            var update = Update("Customer", ("$id", 5m), ("Name", "B"));
+            update.Where = And(Eq("Rank", "A"), IsNull("Note"));
+
+            Assert.That(await _h.Connector.UpdateAsync(update), Is.True);
+
+            var data = _h.Fake.DataRequests;
+            Assert.That(data[0].Query, Is.EqualTo("$id = 5 and Rank in (\"A\") and Note is empty limit 1"));
+            Assert.That(data[1].IsUpdate, Is.True);
+        }
+
         // ---------------------------------------------------------------- テーブル (ListField の DbColumn + 行モジュールの JsonField)
 
         static JsonObject OrderRecord(long id)
@@ -766,7 +838,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
                     """)));
 
         async Task<ModuleData> ReadOrderAsync()
-            => (await _h.IO.GetListAsync(new SearchCondition("Order") { Condition = Value("Id.Value", MatchComparison.Equal, "1") }, 0)).Items.Single();
+            => (await _h.IO.GetListAsync(new SearchCondition("Order") { Condition = Match("Id.Value", MatchComparison.Equal, "1") }, 0)).Items.Single();
 
         static List<ModuleData> Lines(ModuleData order) => Field<ListFieldData>(order, "Lines")!.Children;
 
@@ -875,52 +947,32 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         // ---------------------------------------------------------------- 振り分け・定義
 
         [Test]
-        public async Task kintone以外のデータソースは包んだIDbAccessorに渡る()
+        public void kintoneのデータソースはSQLのデータソースとして見せない()
         {
-            var a = _h.Accessor;
-            Assert.That(a.GetDataSource("Main")!.DataSourceType, Is.EqualTo(DataSourceType.SQLite));
-            Assert.That((await a.QueryAsync("Main", "select 1", new()))[0]["inner"], Is.EqualTo("row"));
-            Assert.That(await a.ExecuteAsync("Main", "update x set a=1", new()), Is.EqualTo(7));
-            Assert.That(await a.InsertAsync("Main", "insert into x(a) values(1)", new()), Is.EqualTo("inner-id"));
-            Assert.Throws<NotSupportedException>(() => a.GetConnection("Main"));
-            Assert.That(a.GetTransaction("Main"), Is.Null);
-            Assert.That(a.ConvertFieldValueToDbValue("Main", "X", 1), Is.EqualTo("inner-converted"));
-            Assert.That(a.ConvertDbValueToFieldValue("Main", 1, typeof(int)), Is.EqualTo("inner-converted"));
-            Assert.That((await a.ExecuteSqlCommandAsync("Main", new DbSqlCommand { CommandText = "x" })).ReturnValue, Is.EqualTo(1));
-            Assert.That((await a.GetCustomTableDefinitionsAsync("Main"))!.Single().Name, Is.EqualTo("inner_table"));
-            Assert.That((await a.GetCustomTableDefinitionsAsync("Main", "t"))!.Name, Is.EqualTo("t"));
-            Assert.That(_h.Fake.Requests, Is.Empty);
-        }
-
-        [Test]
-        public void kintoneのデータソースはPostgreSQLとして見せ接続文字列を返さない()
-        {
-            var dataSource = _h.Accessor.GetDataSource(TestConnections.DataSourceName)!;
-            Assert.That(dataSource.Name, Is.EqualTo(TestConnections.DataSourceName));
-            Assert.That(dataSource.DataSourceType, Is.EqualTo(DataSourceType.PostgreSQL));
-            Assert.That(dataSource.ConnectionString, Is.Empty);
+            //種別も接続文字列も外に出さない
+            Assert.That(_h.Accessor.GetDataSource(TestConnections.DataSourceName), Is.Null);
+            Assert.That(_h.Accessor.GetConnector(TestConnections.DataSourceName), Is.SameAs(_h.Connector));
+            Assert.That(_h.Connector.DataSourceName, Is.EqualTo(TestConnections.DataSourceName));
             Assert.That(_h.Accessor.GetTransaction(TestConnections.DataSourceName), Is.Null);
-            Assert.That(_h.Accessor.ConvertFieldValueToDbValue(TestConnections.DataSourceName, "X", 1), Is.EqualTo(1));
-            Assert.That(_h.Inner.DataSourceCalls, Is.Empty);
         }
 
         [Test]
         public void SQLの直接実行とGetConnectionは例外()
         {
-            Assert.That(async () => await _h.Accessor.ExecuteSqlCommandAsync(TestConnections.DataSourceName, new DbSqlCommand { CommandText = "select 1" }),
-                Throws.InstanceOf<KintoneException>().With.Message.Contains("cannot be executed on a kintone data source"));
-            Assert.Throws<KintoneException>(() => _h.Accessor.GetConnection(TestConnections.DataSourceName));
-            Assert.That(async () => await _h.Accessor.ExecuteAsync(TestConnections.DataSourceName, "truncate table \"Customer\"", new()), Throws.InstanceOf<KintoneException>());
+            Assert.That(async () => await _h.Accessor.ExecuteSqlCommandAsync(TestConnections.DataSourceName, new DbSqlCommand { CommandText = "select 1" }), Throws.InstanceOf<LowCodeException>());
+            Assert.Throws<LowCodeException>(() => _h.Accessor.GetConnection(TestConnections.DataSourceName));
+            Assert.That(async () => await _h.Accessor.ExecuteAsync(TestConnections.DataSourceName, "truncate table \"Customer\"", new()), Throws.InstanceOf<LowCodeException>());
+            Assert.That(async () => await _h.Accessor.QueryAsync(TestConnections.DataSourceName, "select 1", new()), Throws.InstanceOf<LowCodeException>());
+            Assert.That(async () => await _h.Accessor.InsertAsync(TestConnections.DataSourceName, "insert into \"Customer\"(\"Name\") values(@p0)", new()), Throws.InstanceOf<LowCodeException>());
             Assert.That(_h.Fake.DataRequests, Is.Empty);
-            Assert.That(_h.Inner.DataSourceCalls, Is.Empty);
         }
 
         [Test]
         public async Task 表の定義はフォームの設定から作りアプリごとに1回だけ読む()
         {
-            var tables = (await _h.Accessor.GetCustomTableDefinitionsAsync(TestConnections.DataSourceName))!;
+            var tables = await _h.Connector.GetTableDefinitionsAsync();
             Assert.That(tables.Select(e => e.Name), Is.EqualTo(new[] { "Customer", "Region", "Country", "Order" }));
-            var customer = (await _h.Accessor.GetCustomTableDefinitionsAsync(TestConnections.DataSourceName, "Customer"))!;
+            var customer = (await _h.Connector.GetTableDefinitionAsync("Customer"))!;
             Assert.That(customer.Columns.Select(e => e.Name), Does.Contain("$id").And.Contain("$revision").And.Contain("顧客 名").And.Not.Contain("Spacer"));
             Assert.That(_h.Fake.Requests.Count(e => e.IsForm), Is.EqualTo(4));
         }

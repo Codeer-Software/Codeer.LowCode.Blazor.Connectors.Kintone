@@ -10,6 +10,6 @@ namespace LowCodeApp.Designer
     {
         //kintone のデータソースはコネクターが、それ以外は DbAccessor が受け持つ
         public IDbAccessor Create(DataSource[] dataSources)
-            => KintoneDesignerInitializer.CreateDbAccessor(new DbAccessor(dataSources), dataSources);
+            => new DbAccessor(dataSources) { Connectors = KintoneDesignerInitializer.CreateConnectors(dataSources) };
     }
 }
