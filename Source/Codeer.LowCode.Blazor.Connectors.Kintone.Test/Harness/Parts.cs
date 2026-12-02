@@ -56,10 +56,10 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test.Harness
         // ---------------------------------------------------------------- 行の集合・読み出し
 
         public static ConnectorRowSource Source(string table, ConnectorCondition? where = null, params ConnectorJoin[] joins)
-            => new() { Table = table, Where = where, Joins = joins.ToList() };
+            => new() { TableName = table, Where = where, Joins = joins.ToList() };
 
         public static ConnectorJoin Join(int id, string table, string fromColumn, string toColumn, int? fromJoinId = null, bool compareAsText = false)
-            => new() { JoinId = id, Table = table, FromColumn = Col(fromColumn, fromJoinId), ToColumnName = toColumn, CompareAsText = compareAsText };
+            => new() { JoinId = id, TableName = table, FromColumn = Col(fromColumn, fromJoinId), ToColumnName = toColumn, CompareAsText = compareAsText };
 
         public static ConnectorColumnOrder Asc(string column, int? joinId = null) => new() { Column = Col(column, joinId) };
 
@@ -91,12 +91,12 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test.Harness
         // ---------------------------------------------------------------- 書き込み
 
         public static ConnectorInsertCommand Insert(string table, string idColumn, params (string Column, object? Value)[] values)
-            => new() { Table = table, IdColumnNames = new() { idColumn }, Values = values.Select(e => Value(e.Column, e.Value)).ToList() };
+            => new() { TableName = table, KeyColumnNames = new() { idColumn }, Values = values.Select(e => Value(e.Column, e.Value)).ToList() };
 
         public static ConnectorUpdateCommand Update(string table, (string Column, object? Value) key, params (string Column, object? Value)[] values)
-            => new() { Table = table, Key = new() { Value(key.Column, key.Value) }, Values = values.Select(e => Value(e.Column, e.Value)).ToList() };
+            => new() { TableName = table, Key = new() { Value(key.Column, key.Value) }, Values = values.Select(e => Value(e.Column, e.Value)).ToList() };
 
         public static ConnectorDeleteCommand Delete(string table, string keyColumn, object? keyValue)
-            => new() { Table = table, Key = new() { Value(keyColumn, keyValue) } };
+            => new() { TableName = table, Key = new() { Value(keyColumn, keyValue) } };
     }
 }

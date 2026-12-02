@@ -495,7 +495,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         {
             _h.Fake.Records[TestMetadata.CustomerApp] = new() { KintoneHarness.CustomerRecord(7, "A", code: "C-1") };
 
-            var updated = await _h.Connector.UpdateAsync(Update("Customer", ("Code", "C-1"), ("Code", "C-2"), ("Name", "B")));
+            var updated = (await _h.Connector.UpdateAsync(Update("Customer", ("Code", "C-1"), ("Code", "C-2"), ("Name", "B")))).IsUpdated;
 
             Assert.That(updated, Is.True);
             var requests = _h.Fake.DataRequests;
@@ -520,7 +520,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         {
             _h.Fake.Records[TestMetadata.CustomerApp] = FoundByKey(found);
 
-            var updated = await _h.Connector.UpdateAsync(Update("Customer", ("Code", "C-1"), ("Code", "C-2"), ("Name", "B")));
+            var updated = (await _h.Connector.UpdateAsync(Update("Customer", ("Code", "C-1"), ("Code", "C-2"), ("Name", "B")))).IsUpdated;
 
             Assert.That(updated, Is.False);
             Assert.That(_h.Fake.ReadRequests.Single().Query, Is.EqualTo("Code in (\"C-1\") limit 2"));
@@ -530,7 +530,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         [Test]
         public async Task 同じ値でIdの列を書くのは送らない()
         {
-            var updated = await _h.Connector.UpdateAsync(Update("Customer", ("Code", "C-1"), ("Code", "C-1"), ("Name", "B")));
+            var updated = (await _h.Connector.UpdateAsync(Update("Customer", ("Code", "C-1"), ("Code", "C-1"), ("Name", "B")))).IsUpdated;
             Assert.That(updated, Is.True);
             Assert.That(_h.Fake.DataRequests.Single().Body, Is.EqualTo("""{"app":11,"updateKey":{"field":"Code","value":"C-1"},"record":{"Name":{"value":"B"}}}"""));
         }
@@ -736,13 +736,13 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         public async Task 追加の戻り値はIdの列の型の値()
         {
             //レコード ID は数値 (読み出しで返すのと同じ decimal)
-            var ids = await _h.Connector.InsertAsync(Insert("Customer", "$id", ("Name", "A"), ("$revision", 1m)));
+            var ids = (await _h.Connector.InsertAsync(Insert("Customer", "$id", ("Name", "A"), ("$revision", 1m)))).KeyValues;
             Assert.That(ids, Is.EqualTo(new object[] { 101m }));
             //版 ($revision) は送らない
             Assert.That(Text(_h.Fake.WriteRequests.Single().Json!["record"]), Is.EqualTo("""{"Name":{"value":"A"}}"""));
 
             //重複禁止のフィールドは送った値
-            ids = await _h.Connector.InsertAsync(Insert("Customer", "Code", ("Code", "C-9"), ("Name", "B")));
+            ids = (await _h.Connector.InsertAsync(Insert("Customer", "Code", ("Code", "C-9"), ("Name", "B")))).KeyValues;
             Assert.That(ids, Is.EqualTo(new object[] { "C-9" }));
         }
 
@@ -752,7 +752,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             var noValue = Assert.ThrowsAsync<KintoneException>(() => _h.Connector.InsertAsync(Insert("Customer", "Code", ("Name", "A"))))!;
             Assert.That(noValue.Message, Does.Contain("'Code'").And.Contain("is required"));
 
-            var composite = new ConnectorInsertCommand { Table = "Customer", IdColumnNames = { "Code", "Name" }, Values = { Parts.Value("Name", "A") } };
+            var composite = new ConnectorInsertCommand { TableName = "Customer", KeyColumnNames = { "Code", "Name" }, Values = { Parts.Value("Name", "A") } };
             Assert.That(Assert.ThrowsAsync<KintoneException>(() => _h.Connector.InsertAsync(composite))!.Message, Does.Contain("composite key"));
 
             var notKey = Assert.ThrowsAsync<KintoneException>(() => _h.Connector.InsertAsync(Insert("Customer", "Name", ("Name", "A"))))!;
@@ -768,7 +768,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             Assert.That(Assert.ThrowsAsync<KintoneException>(() => _h.Connector.UpdateAsync(twoKeys))!.Message, Does.Contain("composite key"));
             Assert.That(Assert.ThrowsAsync<KintoneException>(() => _h.Connector.UpdateAsync(Update("Customer", ("$id", null), ("Name", "B"))))!.Message, Does.Contain("is missing"));
             Assert.That(Assert.ThrowsAsync<KintoneException>(() => _h.Connector.DeleteAsync(Delete("Customer", "$id", null)))!.Message, Does.Contain("is missing"));
-            Assert.That(Assert.ThrowsAsync<KintoneException>(() => _h.Connector.DeleteAsync(new ConnectorDeleteCommand { Table = "Customer" }))!.Message, Does.Contain("composite key"));
+            Assert.That(Assert.ThrowsAsync<KintoneException>(() => _h.Connector.DeleteAsync(new ConnectorDeleteCommand { TableName = "Customer" }))!.Message, Does.Contain("composite key"));
             Assert.That(_h.Fake.DataRequests, Is.Empty);
         }
 
@@ -779,7 +779,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             {
                 var update = Update("Customer", ("$id", 5m), ("Name", "B"));
                 update.ExpectedVersion = Parts.Value("$revision", version);
-                Assert.That(await _h.Connector.UpdateAsync(update), Is.False);
+                Assert.That((await _h.Connector.UpdateAsync(update)).IsUpdated, Is.False);
             }
             Assert.That(_h.Fake.DataRequests, Is.Empty);
         }
@@ -791,7 +791,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             var update = Update("Customer", ("$id", 5m), ("Name", "B"));
             update.ExpectedVersion = Parts.Value("CreditLimit", 3m);
 
-            Assert.That(await _h.Connector.UpdateAsync(update), Is.True);
+            Assert.That((await _h.Connector.UpdateAsync(update)).IsUpdated, Is.True);
 
             var data = _h.Fake.DataRequests;
             Assert.That(data, Has.Count.EqualTo(2));
@@ -804,7 +804,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             _h.Fake.ClearRequests();
             _h.Fake.Override(e => e.WantsTotalCount, _ => FakeKintone.RecordsResponse(Array.Empty<JsonObject>(), 0), 5);
             update.ExpectedVersion = Parts.Value("CreditLimit", null);
-            Assert.That(await _h.Connector.UpdateAsync(update), Is.False);
+            Assert.That((await _h.Connector.UpdateAsync(update)).IsUpdated, Is.False);
             Assert.That(_h.Fake.ReadRequests.Single().Query, Is.EqualTo("$id = 5 and CreditLimit = \"\" limit 1"));
             Assert.That(_h.Fake.WriteRequests, Is.Empty);
         }
@@ -816,7 +816,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             var update = Update("Customer", ("$id", 5m), ("Name", "B"));
             update.Where = And(Eq("Rank", "A"), IsNull("Note"));
 
-            Assert.That(await _h.Connector.UpdateAsync(update), Is.True);
+            Assert.That((await _h.Connector.UpdateAsync(update)).IsUpdated, Is.True);
 
             var data = _h.Fake.DataRequests;
             Assert.That(data[0].Query, Is.EqualTo("$id = 5 and Rank in (\"A\") and Note is empty limit 1"));

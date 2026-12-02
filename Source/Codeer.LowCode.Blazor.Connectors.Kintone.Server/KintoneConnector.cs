@@ -91,11 +91,11 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
         /// 読み取り専用の列 (計算・ルックアップのコピー先・レコード ID など) は値があればエラー。版 ($revision) は kintone が付けるので送らない。
         /// 戻り値は Id の列の値: レコード ID ($id) なら作成されたレコードの ID、それ以外 (重複禁止のフィールド) なら送った値。
         /// </summary>
-        public async Task<object[]> InsertAsync(ConnectorInsertCommand command)
+        public async Task<ConnectorInsertResult> InsertAsync(ConnectorInsertCommand command)
         {
-            var definition = await GetDefinitionAsync(command.Table);
-            if (command.IdColumnNames.Count != 1) throw CompositeKey(command.Table);
-            var returning = GetColumn(definition, command.IdColumnNames[0]);
+            var definition = await GetDefinitionAsync(command.TableName);
+            if (command.KeyColumnNames.Count != 1) throw CompositeKey(command.TableName);
+            var returning = GetColumn(definition, command.KeyColumnNames[0]);
             if (!returning.CanBeRecordKey) throw NotRecordKey(definition, returning.Name);
             var returnsRecordId = returning.Name == KintoneTableDefinition.IdColumn;
 
@@ -129,9 +129,9 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
                 record[name] = new JsonObject { ["value"] = KintoneAttachments.ToValue(await UploadAsync(change)) };
             }
 
-            var created = await _connection.CreateAsync(command.Table, record);
+            var created = await _connection.CreateAsync(command.TableName, record);
             //読み出しで返すのと同じ値 (レコード ID・数値の列は decimal、文字の列は文字)
-            return [ToColumnValue(returning, returnsRecordId ? created.Id : returningValue!)];
+            return new ConnectorInsertResult { KeyValues = [ToColumnValue(returning, returnsRecordId ? created.Id : returningValue!)] };
         }
 
         //Id の列の値を、読み出しで返す型にする
@@ -161,7 +161,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
             if (version != null) conditions.Add(Equal(version));
             if (command.Where is ConnectorAndCondition and) conditions.AddRange(and.Conditions);
             else if (command.Where != null) conditions.Add(command.Where);
-            return new ConnectorRowSource { Table = command.Table, Where = conditions.Count == 1 ? conditions[0] : new ConnectorAndCondition { Conditions = conditions } };
+            return new ConnectorRowSource { TableName = command.TableName, Where = conditions.Count == 1 ? conditions[0] : new ConnectorAndCondition { Conditions = conditions } };
         }
 
         //値が null なら「列が空」(楽観ロックの版)
@@ -228,9 +228,9 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
         /// 楽観ロックの列が kintone の版 ($revision) なら kintone の revision に渡す (版が違えば false。kintone が原子的に弾く)。書く値の版 ($revision) は送らない (kintone が 1 つ進める)。
         /// キーと版のほかに条件 (論理削除など) があれば、条件に合う行があるかを先に数えて確かめてから書く (その間に入る別の更新は防げない。版の条件があれば kintone が弾く)。
         /// </summary>
-        public async Task<bool> UpdateAsync(ConnectorUpdateCommand command)
+        public async Task<ConnectorUpdateResult> UpdateAsync(ConnectorUpdateCommand command)
         {
-            var definition = await GetDefinitionAsync(command.Table);
+            var definition = await GetDefinitionAsync(command.TableName);
             var (key, keyValue) = GetTarget(definition, command.Key);
 
             var record = new JsonObject();
@@ -265,9 +265,9 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
             {
                 if (version.ColumnName == KintoneTableDefinition.RevisionColumn)
                 {
-                    if (IsEmpty(Normalize(version.Value))) return false;
+                    if (IsEmpty(Normalize(version.Value))) return new ConnectorUpdateResult { IsUpdated = false };
                     revision = KintoneQuery.KeyText(version.Value!);
-                    if (!KintoneQueryExecutor.IsRecordId(revision)) return false;
+                    if (!KintoneQueryExecutor.IsRecordId(revision)) return new ConnectorUpdateResult { IsUpdated = false };
                 }
                 else
                 {
@@ -281,13 +281,13 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
             if (attachments.Count == 0)
             {
                 if (hasOtherConditions && await KintoneQueryExecutor.CountAsync(_connection, await KintoneQueryBuilder.SelectAsync(new ConnectorSelectQuery { Source = source }, GetDefinitionAsync)) == 0)
-                    return false;
+                    return new ConnectorUpdateResult { IsUpdated = false };
             }
             else
             {
                 //添付: 存在の確認と同じ条件でレコードの今の fileKey を読み、「今あるもの - 消す指定 (今あるものと一致したものだけ) + 新しいもの」を送る
                 var stored = await ReadStoredAttachmentsAsync(source, attachments.Keys.ToList());
-                if (stored == null) return false;
+                if (stored == null) return new ConnectorUpdateResult { IsUpdated = false };
                 var wrote = false;
                 foreach (var (name, change) in attachments)
                 {
@@ -301,7 +301,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
                     wrote = true;
                 }
                 //書くものが無ければ送らない (読んだ値をそのまま書いた・消す指定がどれもこのレコードのものでない)
-                if (record.Count == 0) return true;
+                if (record.Count == 0) return new ConnectorUpdateResult { IsUpdated = true };
                 //読んだ版で書く (読んでから書くまでに別の更新が入ったら kintone が弾く = 間に足された添付を消さない)
                 if (wrote && revision == null) revision = stored.Value.Revision;
             }
@@ -309,21 +309,22 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
             if (key.Name == KintoneTableDefinition.IdColumn || changesKey)
             {
                 var id = await FindRecordIdAsync(definition, key, keyValue);
-                if (id == null) return false;
-                return await _connection.UpdateAsync(command.Table, id, null, revision, record);
+                if (id == null) return new ConnectorUpdateResult { IsUpdated = false };
+                return new ConnectorUpdateResult { IsUpdated = await _connection.UpdateAsync(command.TableName, id, null, revision, record) };
             }
             var keyNode = KintoneValueConverter.ToRecordField(definition.Name, key, keyValue)["value"]?.DeepClone();
-            return await _connection.UpdateAsync(command.Table, null, (key.Name, keyNode), revision, record);
+            return new ConnectorUpdateResult { IsUpdated = await _connection.UpdateAsync(command.TableName, null, (key.Name, keyNode), revision, record) };
         }
 
         /// <summary>削除。Id の列がレコード ID でなければ、先にレコード ID を引く。キーに合う行が無ければ何もしない。</summary>
-        public async Task DeleteAsync(ConnectorDeleteCommand command)
+        public async Task<ConnectorDeleteResult> DeleteAsync(ConnectorDeleteCommand command)
         {
-            var definition = await GetDefinitionAsync(command.Table);
+            var definition = await GetDefinitionAsync(command.TableName);
             var (key, keyValue) = GetTarget(definition, command.Key);
             var id = await FindRecordIdAsync(definition, key, keyValue);
-            if (id == null) return;
-            await _connection.DeleteAsync(command.Table, id, null);
+            if (id == null) return new ConnectorDeleteResult();
+            await _connection.DeleteAsync(command.TableName, id, null);
+            return new ConnectorDeleteResult();
         }
 
         // ---------------------------------------------------------------- 添付ファイルのダウンロード

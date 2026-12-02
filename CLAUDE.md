@@ -156,8 +156,8 @@ Provider=Kintone;Host=https://example.cybozu.com;Apps=Customer:12,Order:13;ApiTo
 | `SelectAsync(ConnectorSelectQuery)` | `POST records.json` + `X-HTTP-Method-Override: GET` (本文 `{app, query, fields}`)。query = `条件 order by 列 asc, ... limit N offset M`。行は `Columns` の順の値の配列で返す |
 | `IncludeTotalCount` | 一覧の要求とは別に、同じ条件を `limit 1` + `totalCount: true` で送り、`totalCount` を読む (ページングなし・メモリで処理する読み出しは読んだ行の数) |
 | `AggregateAsync(ConnectorAggregateQuery)` | 条件に合う行を読んでメモリで集計 (kintone に集計の API は無い) |
-| `InsertAsync` | `POST record.json`。Id の列の値を返す (`$id` は応答の id を decimal で・重複禁止のフィールドなら送った値)。Id の列が 2 つ以上・レコードを決められない列なら拒否 |
-| `UpdateAsync` | `PUT record.json` (`id` か `updateKey`、`revision`)。GAIA_RE01 (無い)・GAIA_CO02 (版が違う) は false |
+| `InsertAsync` | `POST record.json`。Id の列の値を `ConnectorInsertResult.KeyValues` で返す (`$id` は応答の id を decimal で・重複禁止のフィールドなら送った値)。Id の列が 2 つ以上・レコードを決められない列なら拒否 |
+| `UpdateAsync` | `PUT record.json` (`id` か `updateKey`、`revision`)。GAIA_RE01 (無い)・GAIA_CO02 (版が違う) は `IsUpdated` = false |
 | `DeleteAsync` | `DELETE records.json?app=&ids[0]=` (キーだけ。部品に版は無い) |
 
 本体は追加をまとめず 1 行ずつ `InsertAsync` を呼ぶ。保存が途中で失敗したとき、kintone に書き込み済みのレコードは本体が結果の `ModuleSubmitResult.UnrevertedRecords` に載せる (利用者向けの文言はホスト。Example は `ExceptionHandlerUtils`)。
@@ -184,7 +184,7 @@ kintone のクエリに固有のこと:
   (`LiteralFor` が null = 合う行なし・`<>` は空でない行)。kintone の関数は引用符なしで書く決まりで、コネクターは値を `"..."` で書くが、`"..."` の中を kintone が関数として読まないことは実物で確かめていないため
 - 上の 2 つと、数値の列に数値でない文字・日付の列に書式の違う文字など「どの行とも等しくならない値」との `=` は合う行なし、`<>`・`not in` は空でない行
   (`NeverEqual` = `TriNode(真 = 行なし, 偽 = 空でない行)`。`<>` はその not)。空になりえない列では「空でない」は定数の真
-- 楽観ロック (`ConnectorUpdateCommand.ExpectedVersion`): 列が `$revision` なら kintone の `revision` に渡す (クエリには書かない)。値が空・数字でない版は合う行なし (false)。`$revision` でない列の楽観ロックと `Where` は条件に入れて、先に件数で確かめてから書く (その間は防げない)。
+- 楽観ロック (`ConnectorUpdateCommand.ExpectedVersion`): 列が `$revision` なら kintone の `revision` に渡す (クエリには書かない)。値が空・数字でない版は合う行なし (`IsUpdated` = false)。`$revision` でない列の楽観ロックと `Where` は条件に入れて、先に件数で確かめてから書く (その間は防げない)。
   書く値の `$revision` は送らない (kintone が 1 つ進める = 本体の `IncrementVersion` と同じ値になる)
 
 読み出しのページ送り (`KintoneQueryExecutor.ReadRowsAsync`。1 回 500 件まで):

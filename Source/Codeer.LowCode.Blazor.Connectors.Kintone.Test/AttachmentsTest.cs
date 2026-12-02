@@ -81,7 +81,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
 
         //添付の列だけを書く更新 (コネクターを直接呼ぶ)。戻り値は書けた行の数 (0 か 1)
         async Task<int> UpdateAsync(long id, object? value)
-            => await _h.Connector.UpdateAsync(Parts.Update("Order", ("$id", (decimal)id), ("Attachments", value))) ? 1 : 0;
+            => (await _h.Connector.UpdateAsync(Parts.Update("Order", ("$id", (decimal)id), ("Attachments", value)))).IsUpdated ? 1 : 0;
 
         List<MockRecordedRequest> Uploads => _h.Mock.Requests.Where(e => e.Api == "file.json" && e.EffectiveMethod == "POST").ToList();
 
@@ -256,7 +256,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             var value = new JsonArray(
                 new JsonObject { ["name"] = "新規.txt", ["contentType"] = "text/plain", ["base64"] = Base64("new") },
                 new JsonObject { ["fileKey"] = FileKey(1), ["deleted"] = true }).ToJsonString();
-            var id = (await _h.Connector.InsertAsync(Parts.Insert("Order", "$id", ("OrderNo", "SO-NEW"), ("Attachments", value)))).Single();
+            var id = (await _h.Connector.InsertAsync(Parts.Insert("Order", "$id", ("OrderNo", "SO-NEW"), ("Attachments", value)))).KeyValues.Single();
 
             var files = Files((long)(decimal)id);
             Assert.That(files.Select(e => e!["name"]!.GetValue<string>()), Is.EqualTo(new[] { "新規.txt" }));

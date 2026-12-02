@@ -32,7 +32,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
 
         static async Task<Scope> CreateScopeAsync(ConnectorRowSource source, Scope? parent, Func<string, Task<KintoneTableDefinition>> getDefinition)
         {
-            var scope = new Scope { Parent = parent, Table = source.Table, Definition = await getDefinition(source.Table) };
+            var scope = new Scope { Parent = parent, Table = source.TableName, Definition = await getDefinition(source.TableName) };
             scope.Aliases[MainAlias] = scope.Definition;
             foreach (var join in source.Joins)
             {
@@ -40,14 +40,14 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
                 var sourceAlias = Alias(join.FromColumn.JoinId);
                 //結合の元は主表か、先に並んだ結合
                 if (scope.Aliases.ContainsKey(alias) || !scope.Aliases.TryGetValue(sourceAlias, out var sourceDefinition)) throw NotSupported("This form of a join");
-                var definition = await getDefinition(join.Table);
+                var definition = await getDefinition(join.TableName);
                 CheckColumn(sourceDefinition, join.FromColumn.Name);
                 CheckColumn(definition, join.ToColumnName);
                 scope.Aliases[alias] = definition;
                 //数と文字の結合 (CompareAsText) も、値の文字 (KintoneQuery.KeyText) で突き合わせるので同じ読み方になる
                 scope.Joins.Add(new KintoneJoin
                 {
-                    Table = join.Table,
+                    Table = join.TableName,
                     Alias = alias,
                     SourceAlias = sourceAlias,
                     SourceColumn = join.FromColumn.Name,
@@ -353,7 +353,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
             if (query.WithinGroupsOf != null)
             {
                 if (!allowWithin || query.WithinGroupsOf.WithinGroupsOf != null) throw NotSupported("Nested aggregation within the groups of another aggregation");
-                if (query.WithinGroupsOf.Source.Table != query.Source.Table) throw NotSupported("Aggregation within the groups of another table");
+                if (query.WithinGroupsOf.Source.TableName != query.Source.TableName) throw NotSupported("Aggregation within the groups of another table");
                 plan.Within = await AggregateCoreAsync(query.WithinGroupsOf, getDefinition, false);
                 //選ぶ側の軸の列は、集計する側の行 (同じ番号の結合) から読む
                 foreach (var group in query.WithinGroupsOf.Groups) Column(group.Column);
