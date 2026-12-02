@@ -2,6 +2,9 @@
 
 2026-11-16 ｜ 初版の実装引き継ぎ用 ｜ [kintone API調査](01_kintone_api_inventory.md)
 
+> 2026-12-01 追記: 実装は本体のコネクターの口 (`IDataSourceConnector`) に載せ替えた。本体は kintone のデータソースに SQL を組まず、表と列の部品を `KintoneConnector` に渡す。
+> 下の本文の `KintoneDbAccessor`・SQL の解析・PostgreSQL 方言の記述は当時の案のままで、今の作りではない (今の作りはリポの `CLAUDE.md` と [Kintone.md](Kintone.md))。
+
 **利用者が行う設定は「このkintoneアプリを使う」「この項目を画面に置く」の2つを基本にする。** CLBの通常Moduleをそのまま使い、DataSourceを選ぶとkintoneの運用中フォームがテーブル定義として見える。たとえば、kintoneの受注アプリを指定し、受注番号・顧客名・日付を一覧に、商品・数量を明細に置く。保存結果は元の受注アプリで確認できる。URL、HTTPメソッド、JSONの対応表をModuleごとに手で設定する作業は設けない。
 
 ## 1. 初版の範囲と採用理由
@@ -47,7 +50,7 @@
 {
   "DataSources": [{
     "Name": "KintoneOrders",
-    "DataSourceType": "PostgreSQL",
+    "DataSourceType": "Connector",
     "ConnectionString": "Provider=Kintone;Host=https://sample.cybozu.com;AppId=42;ApiTokenKey=Kintone:Orders:Token"
   }]
 }

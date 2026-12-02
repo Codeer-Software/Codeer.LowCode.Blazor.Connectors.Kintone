@@ -44,10 +44,10 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test.Harness
         internal KintoneConnection GuestConnection { get; private set; } = null!;
         /// <summary>読み出しのやり直しで待とうとした時間 (実際には待たない)。</summary>
         public List<TimeSpan> Delays { get; } = new();
-        public RecordingDbAccessor Inner { get; } = new();
-        public KintoneDbAccessor Accessor { get; private set; } = null!;
-        /// <summary>本体が組んだ SQL の記録。</summary>
-        public SqlLoggingDbAccessor Sql { get; private set; } = null!;
+        public KintoneConnector Connector { get; private set; } = null!;
+        public KintoneConnector GuestConnector { get; private set; } = null!;
+        /// <summary>ModuleDataIO に渡すアクセサ (kintone のデータソースはコネクター)。</summary>
+        public TestDbAccessor Accessor { get; private set; } = null!;
         public DesignData Design { get; private set; } = null!;
         public ModuleDataIO IO { get; private set; } = null!;
 
@@ -80,12 +80,13 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test.Harness
             h.Connection = h.CreateConnection(CreateSettings(TestConnections.DataSourceName, $"Host={Host};Apps={Apps};ApiTokens={Tokens}", edit));
             h.GuestConnection = h.CreateConnection(CreateSettings(GuestDataSourceName,
                 $"Host={Host};Apps=Guest:{GuestApp};ApiTokens=mock-token-guest-all;GuestSpaceId={GuestSpace}", editGuest));
-            h.Accessor = new KintoneDbAccessor(h.Inner, new[] { h.Connection, h.GuestConnection });
-            h.Sql = new SqlLoggingDbAccessor(h.Accessor);
+            h.Connector = new KintoneConnector(h.Connection);
+            h.GuestConnector = new KintoneConnector(h.GuestConnection);
+            h.Accessor = new TestDbAccessor(h.Connector, h.GuestConnector);
             h.Design = CreateDesign();
             editDesign?.Invoke(h.Design);
             AdjustDesign(h.Design);
-            h.IO = new ModuleDataIO(h.Design, new Auth(), h.Sql, null!);
+            h.IO = new ModuleDataIO(h.Design, new Auth(), h.Accessor, null!);
             return h;
         }
 

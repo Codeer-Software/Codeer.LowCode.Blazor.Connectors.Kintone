@@ -70,14 +70,14 @@ kintone で実行される主体は、この API トークン (か連携用の�
   "DataSources": [
     {
       "Name": "Kintone",
-      "DataSourceType": "PostgreSQL",
+      "DataSourceType": "Connector",
       "ConnectionString": "Provider=Kintone;Host=https://example.cybozu.com;Apps=Customer:12,Order:13;ApiTokens=<APIトークン>,<APIトークン>"
     }
   ]
 }
 ```
 
-`DataSourceType` は `PostgreSQL` にします (kintone 用の値はありません。コネクターが PostgreSQL の書き方で組まれた問い合わせを読み替えます)。
+`DataSourceType` は `Connector` にします (DB ではなく、コネクターが受け持つデータソースの種別です。kintone のデータソースかどうかは `ConnectionString` の `Provider=Kintone` で決まります)。
 
 | キー | 必須 | 内容 |
 |---|---|---|
@@ -105,27 +105,32 @@ API トークン・パスワードは DB の接続文字列と同じ扱いにし
 
 ### アプリ (サーバー)
 
-`ModuleDataIO` に渡す `IDbAccessor` を `KintoneDbAccessor` で包みます。3 つ目の引数は、アプリの定義 (メタ情報) の出所です。
+`ModuleDataIO` に渡す `DbAccessor` の `Connectors` に、kintone のデータソースごとのコネクター (`KintoneConnector`) を渡します。
+`KintoneConnector` の 2 つ目の引数は、アプリの定義 (メタ情報) の出所です。
 デザインと一緒に配られたメタ情報のファイル (下の「メタ情報のファイル」) を読むように、`App.zip` のあるフォルダを渡します。
 
 ```csharp
 using Codeer.LowCode.Blazor.Connectors.Kintone.Server;
 
-DbAccess = new DbAccessor(SystemConfig.Instance.DataSources);
-var kintone = new KintoneDbAccessor(DbAccess, KintoneConnection.FromDataSources(SystemConfig.Instance.DataSources),
-    KintoneMetadataFile.FromDeployedDesign(SystemConfig.Instance.DesignFileDirectory));
-ModuleDataIO = new CustomizedModuleDataIO(Design.DesignData, this, kintone, TemporaryFileManager);
+var metadataFile = KintoneMetadataFile.FromDeployedDesign(SystemConfig.Instance.DesignFileDirectory);
+DbAccess = new DbAccessor(SystemConfig.Instance.DataSources)
+{
+    Connectors = KintoneConnection.FromDataSources(SystemConfig.Instance.DataSources).Select(e => new KintoneConnector(e, metadataFile)).ToArray(),
+};
+ModuleDataIO = new CustomizedModuleDataIO(Design.DesignData, this, DbAccess, TemporaryFileManager);
 ```
+
+kintone のデータソースは DB のデータソースではないので、`DbAccessor` で kintone のデータソースに SQL を実行することはできません (例外になります)。
 
 `KintoneConnection.FromDataSources` は、同じ設定のデータソースには同じ接続を返します (要求のたびに作り直しても、接続は使い回されます)。
 
-3 つ目の引数を省くと、アプリごとに最初の 1 回 kintone からフォームの設定を読み、アプリが動いている間持ち続けます (メタ情報のファイルを使わないとき)。
+`KintoneConnector` の 2 つ目の引数を省くと、アプリごとに最初の 1 回 kintone からフォームの設定を読み、アプリが動いている間持ち続けます (メタ情報のファイルを使わないとき)。
 
 添付ファイルのフィールドを使うときは、下の「添付ファイル」の組み込みも足します。
 
 ### デザイナ
 
-`IDbAccessorFactory` の実装で `IDbAccessor` を包みます。
+`IDbAccessorFactory` の実装で、`DbAccessor` の `Connectors` にコネクターを渡します (`CreateConnectors` が、サーバーと同じく kintone のデータソースごとの `KintoneConnector` を作ります)。
 
 ```csharp
 using Codeer.LowCode.Blazor.Connectors.Kintone.Designer;
@@ -133,7 +138,7 @@ using Codeer.LowCode.Blazor.Connectors.Kintone.Designer;
 public class DbAccessorFactory : IDbAccessorFactory
 {
     public IDbAccessor Create(DataSource[] dataSources)
-        => KintoneDesignerInitializer.CreateDbAccessor(new DbAccessor(dataSources), dataSources);
+        => new DbAccessor(dataSources) { Connectors = KintoneDesignerInitializer.CreateConnectors(dataSources) };
 }
 ```
 
@@ -151,7 +156,7 @@ protected override void OnStartup(StartupEventArgs e)
 - `Initialize`: AI (Claude Code など) が kintone のモジュールを設計するための仕様の文書を登録します。デザイナがアプリの定義を、プロジェクトのメタ情報のファイルから読むようになります
 - `Setup`: メニュー **Tools > kintone のメタ情報を更新** を足します
 
-kintone 以外のデータソースは、包んだ `DbAccessor` がこれまでどおり処理します。
+kintone 以外のデータソースは、`DbAccessor` がこれまでどおり処理します。
 
 組み込んだデザイナの見本は [Source/Example/LowCodeApp.Designer](../Source/Example/LowCodeApp.Designer) にあります (`App.xaml.cs` と `DbAccessorFactory.cs`)。
 
@@ -279,7 +284,7 @@ kintone のアプリの定義 (メタ情報) は、デザインのプロジェ�
    KintoneFieldsInitializer.Initialize();   //画面: AppInfoService のコンストラクタ / サーバー: Program.cs
    ```
 
-2. ダウンロードの口をアプリ (サーバー) の Controller に置きます。パスは `KintoneAttachmentsFieldDesign.DownloadUrl`、判定は `KintoneDbAccessor.GetAttachmentAsync` がします
+2. ダウンロードの口をアプリ (サーバー) の Controller に置きます。パスは `KintoneAttachmentsFieldDesign.DownloadUrl`、判定は `KintoneConnector.GetAttachmentAsync` がします
    (現在の利用者の権限でそのレコードのそのフィールドを読み、そこにあるファイルのときだけ中身を返す。読めなければ null)
 
    ```csharp
@@ -290,7 +295,7 @@ kintone のアプリの定義 (メタ情報) は、デザインのプロジェ�
        [HttpGet(KintoneAttachmentsFieldDesign.DownloadUrl)]
        public async Task<IActionResult> DownloadAsync(string? module, string? id, string? field, string? key)
        {
-           var file = await dataService.Kintone.GetAttachmentAsync(dataService.ModuleDataIO, dataService.Design.DesignData, module, id, field, key);
+           var file = await KintoneConnector.GetAttachmentAsync(dataService.DbAccess, dataService.ModuleDataIO, dataService.Design.DesignData, module, id, field, key);
            if (file == null) return NotFound();
            Response.Headers.XContentTypeOptions = "nosniff";
            return File(file.Content, "application/octet-stream", SafeFileName(file.FileName));   //SafeFileName は Example の Controller
@@ -301,7 +306,7 @@ kintone のアプリの定義 (メタ情報) は、デザインのプロジェ�
    ファイル名は利用者が付けたものなので、応答のヘッダに入れる前に制御文字やパスの区切りを外してください。
    fileKey だけで中身を返す口は作らないでください (接続の API トークンで読めるレコードの添付は、どれでも読めてしまいます)
 
-3. `KintoneDbAccessor` を Controller から使えるようにします (Example では `DataService` の `Kintone` プロパティ)
+3. `ModuleDataIO` に渡した `DbAccessor` (`Connectors` に `KintoneConnector` を渡したもの) を Controller から使えるようにします (Example では `DataService` の `DbAccess` プロパティ)
 
 デザイナは `KintoneDesignerInitializer.Initialize` がフィールドをツールボックスに出すので、足すものはありません。
 
@@ -349,7 +354,7 @@ kintone のテーブルは、親のアプリの列 (テーブルのフィール�
 ### 論理削除・楽観ロック
 
 - **楽観ロック**: `OptimisticLocking` のフィールド (版を上げる設定) を `$revision` に結びます。
-  更新・削除の要求に読んだときのリビジョンを付けて送り、ほかの人が先に (kintone の画面や別の画面から) 更新していれば、kintone が弾いて保存がエラーになります。
+  更新 (論理削除を含む) の要求に読んだときのリビジョンを付けて送り、ほかの人が先に (kintone の画面や別の画面から) 更新していれば、kintone が弾いて保存がエラーになります。
   確かめてから書くまでが kintone の中で一度に行われるので、その間に入る更新も防げます。リビジョンは kintone が進めます
 - **論理削除**: 削除済みを 1 で持つ数値のフィールドを kintone のアプリに作り、`LogicalDelete` の BooleanField を結びます (kintone の画面には削除済みのレコードも出ます)。
   論理削除の条件が付いた更新・削除は、条件に合うレコードがあるかを先に確かめてから書きます (確かめてから書くまでの間に入った変更は、楽観ロックがあれば kintone が弾きます)
@@ -414,7 +419,7 @@ LinkField 越しの項目・子の一覧の項目での検索は、コネクタ�
 集計 (件数・重複なしの件数・合計・平均・最小・最大を項目ごとにまとめる機能) が使えます。軸・条件・集計後の絞り込み・並び・上位の件数・クロス集計も使えます。
 
 - **kintone に集計の機能は無いので、条件に合うレコードを全部読んでコネクターが集計します** (`MaxRows` まで。超えたらエラー)。件数の多いアプリの集計には、期間などの条件を必ず付けてください
-- 日付・日時の項目を期間 (年・四半期・月・週・日・時) でまとめる軸も使えます。コネクターが読んだ値を DB (PostgreSQL) と同じ意味で丸めます (週は月曜始まり・年と四半期は年度の開始月で切る・UTC で保存した日時は時差を足してから丸める)。空欄の日付は 1 つのまとまりになります
+- 日付・日時の項目を期間 (年・四半期・月・週・日・時) でまとめる軸も使えます。コネクターが読んだ値を DB と同じ意味で丸めます (週は月曜始まり・年と四半期は年度の開始月で切る・UTC で保存した日時は時差を足してから丸める)。空欄の日付は 1 つのまとまりになります
 - 集計の結果をコネクターが並べるときは、空欄は昇順で後 (DB と同じ)・文字は文字コードの順です
 
 ### 保存
@@ -423,7 +428,7 @@ LinkField 越しの項目・子の一覧の項目での検索は、コネクタ�
 |---|---|
 | 新規 | レコードの作成。kintone が返したレコード ID が Id になる (Id が重複禁止のフィールドなら、入力した値) |
 | 更新 | レコード ID (または Id にした重複禁止のフィールドの値) を指定して、変更したフィールドだけを更新する。楽観ロックがあればリビジョンも付ける |
-| 削除 | レコードの削除 (論理削除のモジュールでは、論理削除のフィールドの更新)。楽観ロックがあればリビジョンも付ける |
+| 削除 | レコードの削除 (リビジョンは付けません)。論理削除のモジュールでは論理削除のフィールドの更新で、楽観ロックがあればリビジョンも付ける |
 
 - 新規では、空のフィールドを送りません (kintone のフォームの初期値が入ります)
 - 更新・削除しようとしたレコードが無いとき・リビジョンが違うときは、更新・削除されません (楽観ロックのモジュールでは、ほかの人が先に更新したときと同じエラーになります)
@@ -431,7 +436,7 @@ LinkField 越しの項目・子の一覧の項目での検索は、コネクタ�
 - **kintone への保存はレコード 1 件ごとに確定します。ロールバックはしません。** 同じ保存の中のほかの処理が失敗しても戻りません。
   1 回の保存で kintone のレコードを複数書く画面 (親と、別のアプリの子の一覧) や、kintone と DB を一緒に書く画面は、途中まで保存された状態が起こりえます。
   そろっていないと困る組み合わせは、kintone のテーブルにする (親と一緒に 1 回で保存されます) か、画面を分けてください
-- 一括の追加は 1 件ずつ作ります。途中で失敗したときは、エラーのメッセージに作成済みの件数とキーが入ります (作成済みのレコードは残ります)。照合してから続きを保存してください
+- 一括の追加は 1 件ずつ作ります。途中で失敗したときは、kintone に書き込み済みのレコード (モジュール名・Id・種類) が保存の結果の `UnrevertedRecords` に入ります (作成済みのレコードは残ります。利用者に見せる文言はアプリが作ります。Example は `ExceptionHandlerUtils`)。照合してから続きを保存してください
 - 書き込みを送ったあと応答を受け取れなかった場合 (通信の失敗・タイムアウト・エラーコードの無いサーバー側の失敗) は、実行されたかどうかが分かりません。
   コネクターはやり直さず (二重に作らないため)、`WriteResultUnknown` のエラーにします。kintone 側で結果を確かめてください
 - 保存は接続の API トークン (か連携用のアカウント) の権限で行われます。画面のユーザーごとの kintone の権限にはなりません

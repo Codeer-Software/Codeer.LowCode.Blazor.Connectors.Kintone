@@ -230,7 +230,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             Assert.That((columns["CreditLimit"].NetTypeFullName, columns["CreditLimit"].RawDbTypeName), Is.EqualTo((typeof(decimal).FullName, "numeric")));
             Assert.That((columns["StartDate"].NetTypeFullName, columns["StartDate"].RawDbTypeName), Is.EqualTo((typeof(DateOnly).FullName, "date")));
             Assert.That((columns["OpenTime"].NetTypeFullName, columns["OpenTime"].RawDbTypeName), Is.EqualTo((typeof(TimeOnly).FullName, "time")));
-            Assert.That((columns["LastContact"].NetTypeFullName, columns["LastContact"].RawDbTypeName), Is.EqualTo((typeof(DateTime).FullName, "timestamp with time zone")));
+            Assert.That((columns["LastContact"].NetTypeFullName, columns["LastContact"].RawDbTypeName), Is.EqualTo((typeof(DateTime).FullName, "datetime")));
             Assert.That((columns["Tags"].NetTypeFullName, columns["Tags"].RawDbTypeName), Is.EqualTo((typeof(string).FullName, "text")));
             //必須 (Code) も null を許す列として見せる
             Assert.That(columns.Values.All(e => e.IsNullable), Is.True);

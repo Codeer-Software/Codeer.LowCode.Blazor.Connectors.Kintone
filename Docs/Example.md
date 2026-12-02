@@ -108,7 +108,7 @@ dotnet run --project Source/Example/LowCodeApp.Server --launch-profile http
 添付ファイルのフィールドのために、Example には次の組み込みがあります。
 
 - `LowCodeApp.Client.Shared` がフィールドのプロジェクト (`Codeer.LowCode.Blazor.Connectors.Kintone`) を参照し、`AppInfoService` のコンストラクタと `LowCodeApp.Server/Program.cs` で `KintoneFieldsInitializer.Initialize()` を呼びます
-- `DataService` の `Kintone` プロパティ (`KintoneDbAccessor`)
+- `DataService` の `DbAccess` プロパティ (`Connectors` に `KintoneConnector` を渡した `DbAccessor`)
 - ダウンロードの口 `LowCodeApp.Server/Controllers/KintoneAttachmentsController.cs` (ログインが要る・そのレコードのそのフィールドのファイルだけ返す)
 
 DB とデザインの置き場所は `LowCodeApp.Server/appsettings.Development.json` (`ConnectionStrings:Main`・`DesignFileDirectory`) です。環境変数 `ConnectionStrings__Main`・`DesignFileDirectory` でも上書きできます。

@@ -1,5 +1,6 @@
 using Codeer.LowCode.Blazor.Connectors.Kintone.Server;
 using Codeer.LowCode.Blazor.Connectors.Kintone.Test.Harness;
+using Codeer.LowCode.Blazor.DataIO.Connectors;
 using Codeer.LowCode.Blazor.Repository;
 using Codeer.LowCode.Blazor.Repository.Data;
 using Codeer.LowCode.Blazor.Repository.Match;
@@ -51,7 +52,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         [Test]
         public async Task 定義はフォームから作り列は全部nullableで計算とルックアップのコピー先は読み取り専用()
         {
-            var tables = (await _h.Accessor.GetCustomTableDefinitionsAsync(TestConnections.DataSourceName))!;
+            var tables = await _h.Connector.GetTableDefinitionsAsync();
 
             Assert.That(tables.Select(e => e.Name), Is.EqualTo(new[] { "Customer", "Product", "Order" }));
             var customer = tables[0].Columns.ToDictionary(e => e.Name);
@@ -70,7 +71,6 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             Assert.That(readOnly, Does.Contain("Total").And.Contain("CustomerNameCopy").And.Contain("$id").And.Contain("ステータス"));
             Assert.That(readOnly, Does.Not.Contain("CustomerCode").And.Not.Contain("OrderDate"));
             Assert.That(definition.FindColumn("Lines")!.FindSubField("Subtotal")!.IsReadOnly, Is.True);
-            Assert.That(_h.Inner.DataSourceCalls, Is.Empty);
         }
 
         // ---------------------------------------------------------------- 全件・値
@@ -98,7 +98,6 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
                 if (row.Array("Tags").Count == 0) Assert.That(tags, Is.Null);
                 else Assert.That(JsonNode.Parse(tags!)!.AsArray().Select(e => e!.GetValue<string>()), Is.EqualTo(row.Array("Tags")));
             }
-            Assert.That(_h.Inner.DataSourceCalls, Is.Empty);
         }
 
         [Test]
@@ -442,15 +441,15 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             Assert.That(ids, Does.Contain("C-012"), "CreditLimit が空・Status が休止の行");
         }
 
-        // ---------------------------------------------------------------- どの行とも等しくならない値 (PostgreSQL の 3 値の論理)
+        // ---------------------------------------------------------------- どの行とも等しくならない値 (否定しても空の行は合わない)
 
-        //本体の形の SQL (where だけ差し替える) で読んだ行のレコード ID (昇順)
-        async Task<List<long>> RecordIdsBySqlAsync(string from, string where, params (string Name, object? Value)[] args)
+        //条件の部品をコネクターに渡して読んだ行のレコード ID (昇順)
+        async Task<List<long>> RecordIdsAsync(string table, ConnectorCondition where, params ConnectorJoin[] joins)
         {
-            var table = from.Split('"')[1];
-            var rows = await _h.Accessor.QueryAsync(TestConnections.DataSourceName, $"select \"{table}\".\"$id\" as \"id\" from {from} where {where}",
-                args.ToDictionary(e => e.Name, e => new Codeer.LowCode.Blazor.DataIO.Db.ParamAndRawDbTypeName { Value = e.Value }));
-            return rows.Select(e => Convert.ToInt64(e["id"], CultureInfo.InvariantCulture)).OrderBy(e => e).ToList();
+            var query = Parts.Select(table, new[] { "$id" });
+            query.Source = Parts.Source(table, where, joins);
+            var rows = (await _h.Connector.SelectAsync(query)).Rows;
+            return rows.Select(e => Convert.ToInt64(e[0], CultureInfo.InvariantCulture)).OrderBy(e => e).ToList();
         }
 
         static List<long> RecordIds(IEnumerable<JsonObject> records) => records.Select(e => e.RecordId()).OrderBy(e => e).ToList();
@@ -474,17 +473,16 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         public async Task どの行とも等しくならない値の否定は空でない行だけ(string name)
         {
             var (table, column, first, second, notEmpty) = NeverEqualCase(name);
-            var c = $"\"{table}\".\"{column}\"";
             var records = _h.Records(table == "Order" ? MockHarness.OrderApp : MockHarness.CustomerApp);
             var nonEmpty = RecordIds(records.Where(notEmpty));
             Assert.That(nonEmpty, Is.Not.Empty.And.Count.LessThan(records.Count), "空の行と値のある行が混ざっている");
 
-            Task<List<long>> Ids(string where) => RecordIdsBySqlAsync($"\"{table}\"", where, ("@p0", first), ("@p1", second));
-            Assert.That(await Ids($"not ({c} = @p0)"), Is.EqualTo(nonEmpty), "not (列 = 値)");
-            Assert.That(await Ids($"{c} not in (@p0, @p1)"), Is.EqualTo(nonEmpty), "列 Not In (値, 値)");
-            Assert.That(await Ids($"{c} <> @p0"), Is.EqualTo(nonEmpty), "列 <> 値");
-            Assert.That(await Ids($"not ({c} <> @p0)"), Is.Empty, "not (列 <> 値)");
-            Assert.That(await Ids($"{c} = @p0"), Is.Empty, "列 = 値");
+            Task<List<long>> Ids(ConnectorCondition where) => RecordIdsAsync(table, where);
+            Assert.That(await Ids(Parts.NotIn(column, first)), Is.EqualTo(nonEmpty), "列 Not In (値)");
+            Assert.That(await Ids(Parts.NotIn(column, first, second)), Is.EqualTo(nonEmpty), "列 Not In (値, 値)");
+            Assert.That(await Ids(Parts.Ne(column, first)), Is.EqualTo(nonEmpty), "列 <> 値");
+            Assert.That(await Ids(Parts.In(column, first, second)), Is.Empty, "列 In (値, 値)");
+            Assert.That(await Ids(Parts.Eq(column, first)), Is.Empty, "列 = 値");
         }
 
         [Test]
@@ -493,11 +491,11 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             var bad = new DateTime(2026, 4, 22, 15, 30, 0);
             var good = new DateOnly(2026, 4, 22);
 
-            var inIds = await RecordIdsBySqlAsync("\"Order\"", "\"Order\".\"OrderDate\" in (@p0, @p1)", ("@p0", bad), ("@p1", good));
-            var notInIds = await RecordIdsBySqlAsync("\"Order\"", "\"Order\".\"OrderDate\" not in (@p0, @p1)", ("@p0", bad), ("@p1", good));
+            var inIds = await RecordIdsAsync("Order", Parts.In("OrderDate", bad, good));
+            var notInIds = await RecordIdsAsync("Order", Parts.NotIn("OrderDate", bad, good));
 
             Assert.That(inIds, Is.EqualTo(RecordIds(Orders.Where(e => e.Date("OrderDate") == good))).And.Not.Empty);
-            //空の行は not in でも unknown (合わない)
+            //空の行は not in でも合わない
             Assert.That(notInIds, Is.EqualTo(RecordIds(Orders.Where(e => e.Date("OrderDate") is { } d && d != good))));
         }
 
@@ -505,15 +503,16 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
         public async Task orの中のどの行とも等しくならない値()
         {
             var bad = new DateTime(2026, 4, 22, 15, 30, 0);
-            //受注日が空の受注 (受注 9) の進捗を仮でないものにする (not の中で受注日が unknown になる行)
+            //受注日が空の受注 (受注 9) の進捗を仮でないものにする (否定しても受注日が空なので合わない行)
             _h.Mock.UpdateRecord(MockHarness.OrderApp, Orders.Single(e => e.Text("OrderDate") == null).RecordId(), new Dictionary<string, object?> { ["Stage"] = "受注" });
 
-            var or = await RecordIdsBySqlAsync("\"Order\"", "\"Order\".\"OrderDate\" = @p0 or \"Order\".\"Stage\" = @p1", ("@p0", bad), ("@p1", "仮"));
-            var notOr = await RecordIdsBySqlAsync("\"Order\"", "not (\"Order\".\"OrderDate\" = @p0 or \"Order\".\"Stage\" = @p1)", ("@p0", bad), ("@p1", "仮"));
-            var orNotEqual = await RecordIdsBySqlAsync("\"Order\"", "\"Order\".\"OrderDate\" <> @p0 or \"Order\".\"Stage\" = @p1", ("@p0", bad), ("@p1", "仮"));
+            var or = await RecordIdsAsync("Order", Parts.Or(Parts.Eq("OrderDate", bad), Parts.Eq("Stage", "仮")));
+            //not (受注日 = 値 or 進捗 = 仮) は、本体が否定を押し下げて (受注日 <> 値 and 進捗 <> 仮) で渡す
+            var notOr = await RecordIdsAsync("Order", Parts.And(Parts.Ne("OrderDate", bad), Parts.Ne("Stage", "仮")));
+            var orNotEqual = await RecordIdsAsync("Order", Parts.Or(Parts.Ne("OrderDate", bad), Parts.Eq("Stage", "仮")));
 
             Assert.That(or, Is.EqualTo(RecordIds(Orders.Where(e => e.Text("Stage") == "仮"))));
-            //not (unknown か偽 or ...) は、日付が空でなく (偽) 進捗が空でなく仮でない行
+            //日付が空でなく、進捗が空でなく仮でない行
             Assert.That(notOr, Is.EqualTo(RecordIds(Orders.Where(e => e.Text("OrderDate") != null && e.Text("Stage") is { } s && s != "仮"))));
             Assert.That(notOr, Does.Not.Contain(Orders.Single(e => e.Text("OrderDate") == null).RecordId()));
             Assert.That(orNotEqual, Is.EqualTo(RecordIds(Orders.Where(e => e.Text("OrderDate") != null || e.Text("Stage") == "仮"))));
@@ -526,18 +525,17 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             object bad = kind == "日付" ? new DateTime(2019, 4, 1, 15, 30, 0) : "abc";
             //受注の 1 件を、取引開始日・与信限度額が空の顧客 (C-003) に向ける
             _h.Mock.UpdateRecord(MockHarness.OrderApp, Orders.First(e => e.Text("CustomerCode") == "C-001").RecordId(), new Dictionary<string, object?> { ["CustomerCode"] = "C-003" });
-            const string from = "\"Order\" left join \"Customer\" as \"Customer_1\" on \"Order\".\"CustomerCode\"=\"Customer_1\".\"CustomerCode\"";
-            var c = $"\"Customer_1\".\"{column}\"";
+            var join = Parts.Join(1, "Customer", "CustomerCode", "CustomerCode");
+            Task<List<long>> Ids(ConnectorCondition where) => RecordIdsAsync("Order", where, join);
             var customers = Customers.ToDictionary(e => e.Text("CustomerCode")!);
-            //結合先の行があり、その列が空でない受注 (顧客の無い受注・顧客の列が空の受注は unknown)
+            //結合先の行があり、その列が空でない受注 (顧客の無い受注・顧客の列が空の受注は否定でも合わない)
             var expected = RecordIds(Orders.Where(e => e.Text("CustomerCode") is { } code && customers.TryGetValue(code, out var customer) && customer.Text(column) != null));
             Assert.That(expected, Is.Not.Empty.And.Count.LessThan(Orders.Count(e => e.Text("CustomerCode") != null)), "結合先の列が空の受注もある");
 
-            Assert.That(await RecordIdsBySqlAsync(from, $"not ({c} = @p0)", ("@p0", bad)), Is.EqualTo(expected), "not (列 = 値)");
-            Assert.That(await RecordIdsBySqlAsync(from, $"{c} not in (@p0)", ("@p0", bad)), Is.EqualTo(expected), "列 Not In (値)");
-            Assert.That(await RecordIdsBySqlAsync(from, $"{c} <> @p0", ("@p0", bad)), Is.EqualTo(expected), "列 <> 値");
-            Assert.That(await RecordIdsBySqlAsync(from, $"not ({c} <> @p0)", ("@p0", bad)), Is.Empty, "not (列 <> 値)");
-            Assert.That(await RecordIdsBySqlAsync(from, $"{c} = @p0", ("@p0", bad)), Is.Empty, "列 = 値");
+            Assert.That(await Ids(new ConnectorInCondition { Column = Parts.Col(column, 1), Values = { bad }, IsNot = true }), Is.EqualTo(expected), "列 Not In (値)");
+            Assert.That(await Ids(Parts.Ne(column, bad, 1)), Is.EqualTo(expected), "列 <> 値");
+            Assert.That(await Ids(new ConnectorInCondition { Column = Parts.Col(column, 1), Values = { bad } }), Is.Empty, "列 In (値)");
+            Assert.That(await Ids(Parts.Eq(column, bad, 1)), Is.Empty, "列 = 値");
         }
 
         // ---------------------------------------------------------------- 乱数の条件と SQL の 3 値の論理の突き合わせ
@@ -729,7 +727,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             for (var i = 0; i < 1100; i++) _h.Mock.AddRecord(MockHarness.ProductApp, new Dictionary<string, object?> { ["ProductCode"] = "B-" + i.ToString("0000", CultureInfo.InvariantCulture), ["UnitPrice"] = "100" });
             _h.Mock.ClearRequests();
 
-            var rows = await _h.Accessor.QueryAsync(TestConnections.DataSourceName, "SELECT \"Product\".\"ProductCode\" FROM \"Product\"", new());
+            var rows = (await _h.Connector.SelectAsync(Parts.Select("Product", new[] { "ProductCode" }))).Rows;
 
             Assert.That(rows, Has.Count.EqualTo(1108));
             var queries = _h.ListReads(MockHarness.ProductApp).Select(MockHarness.Query).ToList();
@@ -744,10 +742,10 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Test
             for (var i = 0; i < 600; i++) _h.Mock.AddRecord(MockHarness.ProductApp, new Dictionary<string, object?> { ["ProductCode"] = "B-" + i.ToString("0000", CultureInfo.InvariantCulture), ["UnitPrice"] = (i % 7).ToString(CultureInfo.InvariantCulture) });
             _h.Mock.ClearRequests();
 
-            var rows = await _h.Accessor.QueryAsync(TestConnections.DataSourceName, "SELECT \"Product\".\"ProductCode\" FROM \"Product\" ORDER BY \"Product\".\"UnitPrice\" DESC", new());
+            var rows = (await _h.Connector.SelectAsync(Parts.Select("Product", new[] { "ProductCode" }, orderBy: new[] { Parts.Desc("UnitPrice") }))).Rows;
 
             var expected = _h.Records(MockHarness.ProductApp).OrderByDescending(e => e.Number("UnitPrice")).ThenBy(e => e.RecordId()).Select(e => e.Text("ProductCode")).ToList();
-            Assert.That(rows.Select(e => (string?)e["ProductCode"]), Is.EqualTo(expected));
+            Assert.That(rows.Select(e => (string?)e[0]), Is.EqualTo(expected));
             var queries = _h.ListReads(MockHarness.ProductApp).Select(MockHarness.Query).ToList();
             Assert.That(queries, Is.EqualTo(new[] { "order by UnitPrice desc, $id asc limit 500","order by UnitPrice desc, $id asc limit 500 offset 500" }));
         }

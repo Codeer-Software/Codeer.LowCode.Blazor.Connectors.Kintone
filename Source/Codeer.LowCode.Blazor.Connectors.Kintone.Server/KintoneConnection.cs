@@ -338,7 +338,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
 
         /// <summary>
         /// 添付ファイルの中身を読む (GET file.json?fileKey=)。fileKey はレコードの値で kintone が返したもの (クライアントの文字をそのまま渡さない)。
-        /// 呼ぶ前にレコードとフィールドの添付であることを確かめておく (<see cref="KintoneDbAccessor.GetAttachmentAsync"/>)。
+        /// 呼ぶ前にレコードとフィールドの添付であることを確かめておく (<see cref="KintoneConnector.GetAttachmentAsync"/>)。
         /// </summary>
         internal async Task<byte[]> DownloadFileAsync(string fileKey)
         {

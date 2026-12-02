@@ -25,20 +25,23 @@ kintone をデータソースの 1 つとして登録すると、DB のテーブ
 ```json
 {
   "Name": "Kintone",
-  "DataSourceType": "PostgreSQL",
+  "DataSourceType": "Connector",
   "ConnectionString": "Provider=Kintone;Host=https://example.cybozu.com;Apps=Customer:12,Order:13;ApiTokens=<APIトークン>,<APIトークン>"
 }
 ```
 
-アプリとデザイナの `IDbAccessor` を包みます。
+アプリとデザイナの `DbAccessor` (`Codeer.LowCode.Blazor.DbAccess`) の `Connectors` に、コネクター (`KintoneConnector`) を渡します。
 
 ```csharp
 //アプリ (サーバー。アプリの定義は、デザインと一緒に配られたメタ情報のファイルから読む)
-var kintone = new KintoneDbAccessor(new DbAccessor(dataSources), KintoneConnection.FromDataSources(dataSources),
-    KintoneMetadataFile.FromDeployedDesign(designFileDirectory));
+var metadataFile = KintoneMetadataFile.FromDeployedDesign(designFileDirectory);
+var kintone = new DbAccessor(dataSources)
+{
+    Connectors = KintoneConnection.FromDataSources(dataSources).Select(e => new KintoneConnector(e, metadataFile)).ToArray(),
+};
 
 //デザイナ (アプリの定義は、Tools > kintone のメタ情報を更新 でプロジェクトに保存したファイルから読む)
-var kintone = KintoneDesignerInitializer.CreateDbAccessor(new DbAccessor(dataSources), dataSources);
+var kintone = new DbAccessor(dataSources) { Connectors = KintoneDesignerInitializer.CreateConnectors(dataSources) };
 ```
 
 デザイナのアプリの `OnStartup` では、`base.OnStartup` の前に `KintoneDesignerInitializer.Initialize(DesignerEnvironment)`、後に `KintoneDesignerInitializer.Setup(DesignerEnvironment)` を呼びます。

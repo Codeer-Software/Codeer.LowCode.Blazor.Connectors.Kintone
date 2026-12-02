@@ -1,6 +1,6 @@
 namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
 {
-    /// <summary>kintone の添付ファイル 1 つ (<see cref="KintoneDbAccessor.GetAttachmentAsync"/> の結果)。</summary>
+    /// <summary>kintone の添付ファイル 1 つ (<see cref="KintoneConnector.GetAttachmentAsync"/> の結果)。</summary>
     public sealed class KintoneAttachmentFile
     {
         internal KintoneAttachmentFile(string fileName, byte[] content)

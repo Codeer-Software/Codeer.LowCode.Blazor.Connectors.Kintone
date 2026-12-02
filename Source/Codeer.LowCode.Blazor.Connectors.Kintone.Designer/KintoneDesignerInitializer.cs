@@ -1,5 +1,5 @@
 using Codeer.LowCode.Blazor.Connectors.Kintone.Server;
-using Codeer.LowCode.Blazor.DataIO.Db;
+using Codeer.LowCode.Blazor.DataIO.Connectors;
 using Codeer.LowCode.Blazor.Designer.Extensibility;
 using Codeer.LowCode.Blazor.Designer.Views.Windows;
 using Codeer.LowCode.Blazor.SystemSettings;
@@ -18,7 +18,7 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Designer
         /// <summary>
         /// kintone のモジュールを設計するための AI 用の仕様ドキュメントを登録する (ai-refresh が _specs/Kintone.md に書き出す)。
         /// デザイナのアプリの OnStartup で、base.OnStartup(e) より前に呼ぶ。
-        /// これを呼ぶと、<see cref="CreateDbAccessor"/> の IDbAccessor は kintone のアプリの定義を、プロジェクトに保存したメタ情報のファイル (サーバー専用ファイル) から読む
+        /// これを呼ぶと、<see cref="CreateConnectors"/> のコネクターは kintone のアプリの定義を、プロジェクトに保存したメタ情報のファイル (サーバー専用ファイル) から読む
         /// (kintone に取りに行くのは Tools のメニューで更新したときだけ。headless の CLI でも同じ)。
         /// </summary>
         public static void Initialize(DesignerEnvironment designerEnvironment)
@@ -46,14 +46,14 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Designer
         }
 
         /// <summary>
-        /// デザイナ用の IDbAccessor (IDbAccessorFactory の実装で使う)。kintone 以外のデータソースは inner が受け持つ。
+        /// デザイナ用のコネクター (IDbAccessorFactory の実装で DbAccessor の Connectors に渡す)。kintone のデータソースごとに 1 つ。
         /// kintone のアプリの定義はプロジェクトのメタ情報のファイル (サーバー専用ファイル) から読む。プロジェクトを開いていなければ kintone のフォームの設定を読む。
         /// </summary>
-        public static IDbAccessor CreateDbAccessor(IDbAccessor inner, IEnumerable<DataSource> dataSources)
+        public static IDataSourceConnector[] CreateConnectors(IEnumerable<DataSource> dataSources)
         {
             var directory = GetProjectDirectory();
-            return new KintoneDbAccessor(inner, KintoneConnection.FromDataSources(dataSources),
-                string.IsNullOrEmpty(directory) ? null : KintoneMetadataFile.FromProject(directory));
+            var metadataFile = string.IsNullOrEmpty(directory) ? null : KintoneMetadataFile.FromProject(directory);
+            return KintoneConnection.FromDataSources(dataSources).Select(e => (IDataSourceConnector)new KintoneConnector(e, metadataFile)).ToArray();
         }
 
         static string? GetProjectDirectory()
