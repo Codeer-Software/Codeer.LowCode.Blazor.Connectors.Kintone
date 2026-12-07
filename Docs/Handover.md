@@ -92,7 +92,7 @@ dotnet test Codeer.LowCode.Blazor.Connectors.Kintone.SeleniumTest --no-build --f
 ```
 
 検証の環境の接続先と値は、このリポジトリにはありません。前任者からリポジトリの外で受け取るか、自分で検証の環境を作ります。
-テストが前提にする環境 (アプリとサンプルのレコード) は [CLAUDE.md](../CLAUDE.md) の「未検証・未実装」の冒頭と、[Codex-Kintone-Live-Env-Additions.md](Codex-Kintone-Live-Env-Additions.md) にあります。
+**環境の作り方 (テストが前提にするアプリ・フィールド・サンプル・トークンの権限・設定ファイルのひな形・片付け方) は [TestEnvironment.md](TestEnvironment.md) にあります。** Claude Code に「`Docs/TestEnvironment.md` に沿ってテスト環境を作って」と頼めば、会話しながら進められます。
 
 ## 読む順
 

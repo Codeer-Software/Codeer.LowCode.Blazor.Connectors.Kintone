@@ -1,6 +1,7 @@
 # Codeer.LowCode.Blazor.Connectors.Kintone - Project Guide
 
 引き継ぎの入口は `Docs/Handover.md` (人が読む現在地・準備・次にやること)。
+実物の kintone を相手にしたテストの環境を作る・作り直すときは `Docs/TestEnvironment.md` (担当者と会話しながら上から順に進める手順)。
 
 ## プロジェクト概要
 
@@ -314,12 +315,8 @@ kintone のクエリに固有のこと:
 `ConnectionStrings.Kintone` / `ConnectionStrings.KintoneGuest` / `LiveTest.KintoneUser` / `LiveTest.KintonePassword` に置き、テストを起動するシェルで環境変数に移す。値は表示しない)。
 ブラウザのテスト (`LiveKintoneBrowserTest`) は `ConnectionStrings__Kintone` だけを使う。モックは `Docs/01` の記述から作ったもので、実物の動きの裏付けではない。
 
-実物のテストが前提にする検証の環境 (接続先・ログイン名・トークンはリポジトリに書かない):
-
-- 表名 `Customer` / `Product` / `Order`: `Source/Example/Design/ServerFiles/kintone.Kintone.metadata.json` と同じフォーム (フィールドコード) のアプリ。照合用のサンプル `C-001` / `P-001` / `SO-CLB-001` (期待値はテストのコード) を置き、消さない
-- 表名 `Bulk` (10,050 件) と `FormChange` (フォームをテストの中で変える。トークンにアプリ管理の権限)、ゲストスペースの中の Customer と同じフォームのアプリ (サンプル `G-001`)、パスワード認証の利用者。作り方は `Docs/Codex-Kintone-Live-Env-Additions.md`
-- テストが作る一時レコード (`LT-<実行ID>` など) は最後に消す。途中で止めたときは残っていないかを kintone で確かめる
-- Example の Web アプリを実物につないで手で動かすときは、上の設定ファイルに `Docs/Example.md` の形で `Main` と `DeployInfo` も書く (SeleniumTest は一時フォルダに自分で作るので要らない)
+実物のテストが前提にする検証の環境 (アプリ・フィールド・サンプル・トークンの権限・作り方・片付け方) は `Docs/TestEnvironment.md` に全部ある (接続先・ログイン名・トークンはリポジトリに書かない)。
+要点: 表名 `Customer` / `Product` / `Order` はメタ情報のファイルと同じフォームで、サンプル `C-001` / `P-001` / `SO-CLB-001` を消さない。ほかに `Bulk` (10,050 件)・`FormChange`・ゲストスペースの顧客 (`G-001`)・パスワード認証の利用者。一時レコード (`LT-<実行ID>`) はテストが最後に消す
 
 実物で確かめたこと (結果):
 
