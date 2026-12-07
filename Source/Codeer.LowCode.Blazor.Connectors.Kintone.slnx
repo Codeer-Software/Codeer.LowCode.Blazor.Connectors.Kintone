@@ -8,6 +8,7 @@
   <Project Path="Codeer.LowCode.Blazor.Connectors.Kintone/Codeer.LowCode.Blazor.Connectors.Kintone.csproj" />
   <Project Path="Codeer.LowCode.Blazor.Connectors.Kintone.Designer/Codeer.LowCode.Blazor.Connectors.Kintone.Designer.csproj" />
   <Project Path="Codeer.LowCode.Blazor.Connectors.Kintone.Server/Codeer.LowCode.Blazor.Connectors.Kintone.Server.csproj" />
+  <Project Path="Codeer.LowCode.Blazor.Connectors.Kintone.SeleniumTest/Codeer.LowCode.Blazor.Connectors.Kintone.SeleniumTest.csproj" />
   <Project Path="Codeer.LowCode.Blazor.Connectors.Kintone.Test/Codeer.LowCode.Blazor.Connectors.Kintone.Test.csproj" />
   <Project Path="Kintone.Mock/Kintone.Mock.csproj" />
 </Solution>

@@ -39,6 +39,7 @@ Source/
 │   └── SpecDocs/Kintone.md           # AI が kintone のモジュールを設計するための仕様 (デザイン側のことだけを書く)
 ├── Kintone.Mock/                                      # kintone の REST API のモック (ASP.NET Core)。パッケージにしない
 ├── Codeer.LowCode.Blazor.Connectors.Kintone.Test/     # NUnit。HTTP の偽物 (Harness/FakeKintone) の単体テストと、モック (TestServer) + 本体の ModuleDataIO の結合テスト (Mock*Test・Harness/MockHarness)
+├── Codeer.LowCode.Blazor.Connectors.Kintone.SeleniumTest/ # NUnit のブラウザテスト (ヘッドレス Chrome・.NET 10)。Example の Web アプリを別プロセスで起動して、実物の kintone を相手に画面を操作する (Live だけ。モックのシナリオは無い)
 └── Example/                                           # サンプル (パッケージにしない)。動かし方は Docs/Example.md
 ```
 
@@ -51,6 +52,16 @@ cd Source
 MSBUILDDISABLENODEREUSE=1 dotnet build Codeer.LowCode.Blazor.Connectors.Kintone.Server -m:1
 MSBUILDDISABLENODEREUSE=1 dotnet test Codeer.LowCode.Blazor.Connectors.Kintone.Test -m:1
 ```
+
+ブラウザのテスト (実物の kintone が相手。明示的に選んだときだけ動く。接続文字列は環境変数 `ConnectionStrings__Kintone`):
+
+```bash
+MSBUILDDISABLENODEREUSE=1 dotnet build Codeer.LowCode.Blazor.Connectors.Kintone.SeleniumTest -m:1
+dotnet test Codeer.LowCode.Blazor.Connectors.Kintone.SeleniumTest --no-build --filter Category=Live
+```
+
+`Harness/AppServer` が一時フォルダに SQLite (`Example/Data/main.sql`) と App.zip (`Example/Design` の写し。メタ情報は実物のアプリから作り直す) を作り、Example の Web アプリを空きポートに起動する。
+使うアプリは `Apps` の Customer / Product / Order だけ。一時レコード (`LT-<実行ID>`) は最後に消す。手本は Salesforce 版の SeleniumTest。
 
 `.Designer` と `Example/LowCodeApp.Designer` は WPF なので dotnet CLI ではなく VS の MSBuild でビルドする
 (`"C:/Program Files/Microsoft Visual Studio/2022/Professional/MSBuild/Current/Bin/MSBuild.exe" <csproj> -restore -m:1 -v:m -p:UseSharedCompilation=false`)。
@@ -290,6 +301,8 @@ kintone のクエリに固有のこと:
   ゲストスペースのアプリを通常の URL で読む = 400 GAIA_IL23・無い fileKey = 404 GAIA_BL01・フォームに無いフィールドの条件 = 400 GAIA_IQ11
 - updateKey の更新・テーブルの PUT (id つきの行は送った項目だけ変わる・無い行は消える)・ルックアップのコピー
 - 添付: 日本語のファイル名の multipart は通る・fileKey は読むたびに同じで何度でもダウンロードできる・前に読んだ fileKey での削除が効く
+- 画面 (Example の Web アプリ・`LiveKintoneBrowserTest`): 一覧の検索 (リンク越しの顧客名)・詳細・顧客の作成と更新 (Id = 重複禁止の顧客コード・楽観ロック)・明細の追加と変更と削除・
+  添付の追加とダウンロード (`GetAttachmentAsync` の口)・削除・一覧からの受注の削除・集計の画面
 - パスワード認証の接続と `VerifyAccountAsync` (正しい = Succeeded・違うパスワード / 無い利用者 = InvalidCredentials)・ゲストスペース (読み書き)
 - 作成で送らなかったフィールドには kintone の初期値が入る (日付の「レコード作成日」)
 - フォームに無いフィールドコードへの書き込みを kintone は黙って捨てる → 上の「書き込みの前に今のフォームと突き合わせる」を入れた
