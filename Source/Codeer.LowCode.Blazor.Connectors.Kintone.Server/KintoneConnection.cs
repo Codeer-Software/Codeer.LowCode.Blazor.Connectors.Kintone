@@ -127,6 +127,33 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
             }
         }
 
+        // ---------------------------------------------------------------- 書き込みの前の確かめに使う今のフォーム
+
+        /// <summary>今のフォームの設定を持っておく時間 (書き込みのたびに読まない)。</summary>
+        internal static readonly TimeSpan CurrentFormLifetime = TimeSpan.FromMinutes(10);
+
+        //テストで時刻を進めるための差し替え口
+        internal Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
+
+        readonly Dictionary<string, (DateTime ReadAt, KintoneTableDefinition Form)> _currentForms = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// kintone の今のフォームの設定 (書き込む前に、送るフィールドがまだあるかを確かめるためのもの。読み書きに使う定義とは別に持つ)。
+        /// 読んでから <see cref="CurrentFormLifetime"/> の間は持っているものを返す。
+        /// </summary>
+        /// <param name="newerThan">この時刻より後に読んだものが要るとき (持っているものと合わなかったので読み直す)。null なら持っているものでよい。</param>
+        internal async Task<(DateTime ReadAt, KintoneTableDefinition Form)> GetCurrentFormAsync(string table, DateTime? newerThan = null)
+        {
+            var app = GetApp(table);
+            lock (_currentForms)
+            {
+                if (_currentForms.TryGetValue(table, out var cached) && UtcNow() - cached.ReadAt < CurrentFormLifetime && (newerThan == null || newerThan < cached.ReadAt)) return cached;
+            }
+            var read = (UtcNow(), await ReadFormAsync(app));
+            lock (_currentForms) _currentForms[table] = read;
+            return read;
+        }
+
         //運用環境のフォームの設定 (GET app/form/fields.json?app=)
         async Task<KintoneTableDefinition> ReadFormAsync(KintoneAppSettings app)
         {

@@ -430,3 +430,6 @@ FodyWeavers.xsd
 # Example design: machine-specific connection strings / deploy target, and the designer's editor state
 Source/Example/Design/designer.settings.Development.json
 Source/Example/Design/.ide/
+
+# Live-test instructions that name the real kintone host (local only)
+Docs/ClaudeCode-Kintone-Live-Test.md

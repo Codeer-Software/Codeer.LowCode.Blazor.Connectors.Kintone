@@ -87,6 +87,47 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
         static bool IsEmpty(object? value) => value == null || value is string { Length: 0 };
 
         /// <summary>
+        /// 書き込みの前に、送るフィールド (テーブルは行の中のフィールドも) が kintone の今のフォームに同じ種類であることを確かめる。
+        /// kintone はフォームに無いフィールドコードの値を黙って捨てて成功を返すので、定義が古いまま (フォームを変えたあとメタ情報を更新していない) だと、入力が保存されずに成功に見える。
+        /// 今のフォームは接続が一定時間持つ (書き込みのたびに読まない)。持っているものと合わなければ 1 回読み直してから決める。合わなければ何も書かずにエラー。
+        /// </summary>
+        async Task CheckFieldsInCurrentFormAsync(KintoneTableDefinition definition, IEnumerable<string> names, JsonObject record)
+        {
+            var targets = names.Where(e => e != KintoneTableDefinition.IdColumn && e != KintoneTableDefinition.RevisionColumn).Distinct().ToList();
+            if (targets.Count == 0) return;
+
+            string? FindMismatch(KintoneTableDefinition form)
+            {
+                foreach (var name in targets)
+                {
+                    var column = GetColumn(definition, name);
+                    var current = form.FindColumn(name);
+                    if (current == null || current.FieldType != column.FieldType) return name;
+                    if (!column.IsSubtable || record[name]?["value"] is not JsonArray rows) continue;
+                    foreach (var code in rows.Select(e => e?["value"]).OfType<JsonObject>().SelectMany(e => e.Select(f => f.Key)).Distinct())
+                    {
+                        var currentSub = current.FindSubField(code);
+                        if (currentSub == null || currentSub.FieldType != column.FindSubField(code)?.FieldType) return name + "." + code;
+                    }
+                }
+                return null;
+            }
+
+            var current = await _connection.GetCurrentFormAsync(definition.Name);
+            var mismatch = FindMismatch(current.Form);
+            if (mismatch == null) return;
+            //持っていたフォームが古いだけかもしれないので、読み直してから決める
+            mismatch = FindMismatch((await _connection.GetCurrentFormAsync(definition.Name, current.ReadAt)).Form);
+            if (mismatch == null) return;
+            throw new KintoneException(
+                $"Field '{mismatch}' of kintone app '{definition.Name}' is not in the current form of the app, or its type has changed. Nothing was written. " +
+                (_metadataFile != null
+                    ? "Update the kintone metadata in the designer and deploy the design again."
+                    : "Restart the application to read the form of the app again."),
+                KintoneErrorKind.NotFound);
+        }
+
+        /// <summary>
         /// 作成。値が null の列は (どの列も) 送らない (新しい行なので送らなければ空で、kintone の初期値・自動入力が潰れない)。
         /// 読み取り専用の列 (計算・ルックアップのコピー先・レコード ID など) は値があればエラー。版 ($revision) は kintone が付けるので送らない。
         /// 戻り値は Id の列の値: レコード ID ($id) なら作成されたレコードの ID、それ以外 (重複禁止のフィールド) なら送った値。
@@ -121,6 +162,8 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
             }
             if (!returnsRecordId && IsEmpty(returningValue))
                 throw new KintoneException($"The value of field '{returning.Name}' (the Id of the record) is required to create a record of kintone app '{definition.Name}'.");
+
+            await CheckFieldsInCurrentFormAsync(definition, record.Select(e => e.Key).Concat(attachments.Where(e => e.Value.Additions.Count != 0).Select(e => e.Key)), record);
 
             //添付: 作成では足すファイルだけ (消す指定は見ない)。アップロードして得た fileKey を並べる
             foreach (var (name, change) in attachments)
@@ -258,7 +301,9 @@ namespace Codeer.LowCode.Blazor.Connectors.Kintone.Server
                 record[name] = KintoneValueConverter.ToRecordField(definition.Name, column, value);
             }
 
-            //版: kintone の版の列なら revision に渡す。空の版・数字でない版に合う行は無い。ほかの列の楽観ロックは、対象の条件に入れて先に確かめる
+await CheckFieldsInCurrentFormAsync(definition, record.Select(e => e.Key).Concat(attachments.Where(e => !e.Value.IsEmpty).Select(e => e.Key)), record);
+
+                        //版: kintone の版の列なら revision に渡す。空の版・数字でない版に合う行は無い。ほかの列の楽観ロックは、対象の条件に入れて先に確かめる
             string? revision = null;
             ConnectorColumnValue? otherVersion = null;
             if (command.ExpectedVersion is { } version)
