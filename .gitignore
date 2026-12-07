@@ -433,3 +433,7 @@ Source/Example/Design/.ide/
 
 # Live-test instructions that name the real kintone host (local only)
 Docs/ClaudeCode-Kintone-Live-Test.md
+
+# Claude Code (個人の設定。共有する設定は .claude/settings.json)
+.claude/settings.local.json
+CLAUDE.local.md

@@ -1,15 +1,24 @@
 # Codeer.LowCode.Blazor.Connectors.Kintone - Project Guide
 
+引き継ぎの入口は `Docs/Handover.md` (人が読む現在地・準備・次にやること)。
+
 ## プロジェクト概要
 
 Codeer.LowCode.Blazor (CLB) のモジュールを kintone (サイボウズ) のアプリに結び付けるコネクター。
 NuGet パッケージ `Codeer.LowCode.Blazor.Connectors.Kintone.Server` / `Codeer.LowCode.Blazor.Connectors.Kintone` (画面の添付ファイルのフィールド) / `Codeer.LowCode.Blazor.Connectors.Kintone.Designer` (MIT) として配布する。
 
 - **ターゲット**: .NET 8.0 / C# (Nullable 有効, ImplicitUsings 有効)
-- **本体リポジトリ**: `C:\tfs\codeer\Codeer.LowCode.Blazor` (参照用、直接編集しない)。本体は NuGet パッケージで参照する
-- **作りの手本**: `C:\GitHub\Codeer.LowCode.Blazor.Connectors.FileMaker` (条件の構文木・値を集める条件・テストのハーネス・Example・Designer の結線はここから写した) と
-  `C:\GitHub\Codeer.LowCode.Blazor.Connectors.NetSuite` (明細 = 親の JSON 配列の列。kintone のテーブルはこの形)。
-  添付ファイルのフィールド (クライアント用パッケージ・ダウンロードの判定・Example の Controller) は `C:\GitHub\Codeer.LowCode.Blazor.Connectors.Pleasanter` から写した
+- **本体**: NuGet パッケージ `Codeer.LowCode.Blazor` で参照する (ビルドとテストはパッケージだけでできる)。
+  本体のソース (社内のリポジトリ `Codeer.LowCode.Blazor`。公開していない) は参照用で、直接編集しない。
+  コネクターの約束 (条件の形・空の値・日時・並び・書き込み) は、マニュアルの「データソースのコネクターを作る」
+  (https://github.com/Codeer-Software/Codeer.LowCode.Blazor.Manual/blob/main/JP/user_code/data_source_connector.md) にある
+- **作りの手本** (どれも公開リポジトリ。手元に無ければこのリポの隣に clone して読む):
+  FileMaker 版 https://github.com/Codeer-Software/Codeer.LowCode.Blazor.Connectors.FileMaker (条件の構文木・値を集める条件・テストのハーネス・Example・Designer の結線はここから写した) と
+  NetSuite 版 https://github.com/Codeer-Software/Codeer.LowCode.Blazor.Connectors.NetSuite (明細 = 親の JSON 配列の列。kintone のテーブルはこの形)。
+  添付ファイルのフィールド (クライアント用パッケージ・ダウンロードの判定・Example の Controller) は Pleasanter 版 https://github.com/Codeer-Software/Codeer.LowCode.Blazor.Connectors.Pleasanter から写した。
+  SeleniumTest は Salesforce 版 https://github.com/Codeer-Software/Codeer.LowCode.Blazor.Connectors.Salesforce の写し
+- **写しの関係**: 結合・exists・集計をメモリで行う部品や添付の補助は、各コネクターが写しで持っている (共通化は先送り)。
+  同じ規則の不具合を直したら、ほかのコネクターのリポジトリにも同じ写しが無いかを探す
 - **利用者向けドキュメント**: `Docs/Kintone.md` / モックは `Docs/KintoneMock.md` / サンプルは `Docs/Example.md`
 - **TODO**: `Docs/TODO.md` (これから対応する予定のもの。TODO はこのファイルに置いて Git で管理する)
 - **調査資料**: `Docs/01_kintone_api_inventory.md` (API 調査) / `Docs/02_kintone_connector_design.md` (設計案。外部の調査者の提案で、このリポの決定ではない。採らなかった点は下の「決めてあること」)
@@ -64,7 +73,20 @@ dotnet test Codeer.LowCode.Blazor.Connectors.Kintone.SeleniumTest --no-build --f
 使うアプリは `Apps` の Customer / Product / Order だけ。一時レコード (`LT-<実行ID>`) は最後に消す。手本は Salesforce 版の SeleniumTest。
 
 `.Designer` と `Example/LowCodeApp.Designer` は WPF なので dotnet CLI ではなく VS の MSBuild でビルドする
-(`"C:/Program Files/Microsoft Visual Studio/2022/Professional/MSBuild/Current/Bin/MSBuild.exe" <csproj> -restore -m:1 -v:m -p:UseSharedCompilation=false`)。
+(`<VS のインストール先>/MSBuild/Current/Bin/MSBuild.exe <csproj> -restore -m:1 -v:m -p:UseSharedCompilation=false`。
+VS のインストール先は版とエディションで違う。例 `C:/Program Files/Microsoft Visual Studio/2022/Professional`)。
+
+`NuGet.config` は置いていない。参照するパッケージ (本体・DbAccess・Extras・SeleniumDrivers など) は全部 nuget.org から取る。
+
+## リリース (NuGet パッケージ)
+
+- 3 つの csproj (`.Server`・無印・`.Designer`) は `GeneratePackageOnBuild`。版 (`<Version>`) は 3 つそろえて上げる。
+  0.1.0 は公開済み (pack の元はコミット 8bfb227)。次は 0.1.1 以降。公開済みの版の番号で pack し直さない (中身が違う同じ版ができる)
+- 先に nuget.org でその版がまだ無いことを確かめる。変更の無いパッケージの版は上げない
+- `PackageReleaseNotes` は英語で、その版の変更を機能名 1 行程度で書く (前の版のノートは消して書き直す)
+- `.Designer` の csproj を Release で Rebuild すると (VS の MSBuild・`-restore -t:Rebuild -p:Configuration=Release -m:1`)、参照している `.Server` と無印も一緒に pack される
+- 依存する本体の版 (`Codeer.LowCode.Blazor` / `.Designer`) を上げたときは、本体の `ModuleDataIO` を通すテスト (`Mock*Test`) と実物のテストで確かめてから出す
+- nuget.org への公開は、Codeer のパッケージの公開の権限を持つ人が行う
 
 ## 設計: 本体のコネクター (IDataSourceConnector) として載せる
 
@@ -288,8 +310,16 @@ kintone のクエリに固有のこと:
 ## 未検証・未実装 (2026-12-07 時点)
 
 **2026-12-07 に実物の kintone (開発用の環境) で確かめた。** テストは `LiveKintoneTest` / `LiveKintoneEnvTest` (`[Explicit]`・`dotnet test --filter Category=Live`。
-接続文字列などは環境変数 `ConnectionStrings__Kintone` / `ConnectionStrings__KintoneGuest` / `LiveTest__KintoneUser` / `LiveTest__KintonePassword` で渡す。値は Git 管理外の `Source/Example/Design/designer.settings.Development.json`)。
-環境の説明は `Docs/Codex-Kintone-Live-Env-Additions.md` と、手元だけにある `Docs/ClaudeCode-Kintone-Live-Test.md` (接続先を書いてあるので Git 管理外)。モックは `Docs/01` の記述から作ったもので、実物の動きの裏付けではない。
+接続文字列などは環境変数 `ConnectionStrings__Kintone` / `ConnectionStrings__KintoneGuest` / `LiveTest__KintoneUser` / `LiveTest__KintonePassword` で渡す。値は Git 管理外の `Source/Example/Design/designer.settings.Development.json` の
+`ConnectionStrings.Kintone` / `ConnectionStrings.KintoneGuest` / `LiveTest.KintoneUser` / `LiveTest.KintonePassword` に置き、テストを起動するシェルで環境変数に移す。値は表示しない)。
+ブラウザのテスト (`LiveKintoneBrowserTest`) は `ConnectionStrings__Kintone` だけを使う。モックは `Docs/01` の記述から作ったもので、実物の動きの裏付けではない。
+
+実物のテストが前提にする検証の環境 (接続先・ログイン名・トークンはリポジトリに書かない):
+
+- 表名 `Customer` / `Product` / `Order`: `Source/Example/Design/ServerFiles/kintone.Kintone.metadata.json` と同じフォーム (フィールドコード) のアプリ。照合用のサンプル `C-001` / `P-001` / `SO-CLB-001` (期待値はテストのコード) を置き、消さない
+- 表名 `Bulk` (10,050 件) と `FormChange` (フォームをテストの中で変える。トークンにアプリ管理の権限)、ゲストスペースの中の Customer と同じフォームのアプリ (サンプル `G-001`)、パスワード認証の利用者。作り方は `Docs/Codex-Kintone-Live-Env-Additions.md`
+- テストが作る一時レコード (`LT-<実行ID>` など) は最後に消す。途中で止めたときは残っていないかを kintone で確かめる
+- Example の Web アプリを実物につないで手で動かすときは、上の設定ファイルに `Docs/Example.md` の形で `Main` と `DeployInfo` も書く (SeleniumTest は一時フォルダに自分で作るので要らない)
 
 実物で確かめたこと (結果):
 

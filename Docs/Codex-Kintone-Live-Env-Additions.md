@@ -51,11 +51,11 @@ offset 10000 の上限・`MaxRows` の超過・`$id` での読み進めを確か
 
 | 検証対象 | 追加した環境 | 設定と確認内容 |
 |---|---|---|
-| パスワード認証 | 閲覧用の一般ユーザー (ログイン名は設定ファイル) | `LiveTest.KintoneUser` / `LiveTest.KintonePassword`。パスワード認証による REST API 呼び出しでアプリ 1・2・3 のサンプルを読み取り済み。コネクターの `VerifyAccountAsync` は Claude Code の検証対象。 |
+| パスワード認証 | 閲覧用の一般ユーザー (ログイン名は設定ファイル) | `LiveTest.KintoneUser` / `LiveTest.KintonePassword`。パスワード認証による REST API 呼び出しで 3 アプリのサンプルを読み取り済み。コネクターの `VerifyAccountAsync` は Claude Code の検証対象。 |
 | 2要素認証 | 現設定では不可 | 共通管理の「2要素認証の利用をユーザーに許可する」がオフ。専用ユーザーと対応する設定キーは未作成。 |
-| ゲストスペース | 「CLBコネクタ検証 ゲスト」スペース ID 1、ゲスト顧客アプリ ID 6 | `ConnectionStrings.KintoneGuest`。Customer と同じ9項目を設定。ゲスト用 API 経由で `G-001`「ゲスト商事」を読み取り済み。 |
-| ページ送り | 「CLBテスト Bulk」アプリ ID 4 | `ConnectionStrings.Kintone` に `Bulk:4` と閲覧専用トークンを追加。`Code` は重複禁止、`Day` は初期値なし。 |
-| フォーム変更 | 「CLBテスト FormChange」アプリ ID 5 | `ConnectionStrings.Kintone` に `FormChange:5` とレコード操作・アプリ管理用トークンを追加。初期フォームは文字列の `Code`（重複禁止）、`Removed`、`Retyped`。変更前の定義を取得してからテストを開始できる。 |
+| ゲストスペース | ゲストスペース 1 つと、その中のゲスト顧客アプリ | `ConnectionStrings.KintoneGuest`。Customer と同じ9項目を設定。ゲスト用 API 経由で `G-001`「ゲスト商事」を読み取り済み。 |
+| ページ送り | Bulk のアプリ | `ConnectionStrings.Kintone` に `Bulk:<アプリID>` と閲覧専用トークンを追加。`Code` は重複禁止、`Day` は初期値なし。 |
+| フォーム変更 | FormChange のアプリ | `ConnectionStrings.Kintone` に `FormChange:<アプリID>` とレコード操作・アプリ管理用トークンを追加。初期フォームは文字列の `Code`（重複禁止）、`Removed`、`Retyped`。変更前の定義を取得してからテストを開始できる。 |
 
 Bulk は CSV を読み、レコード API で登録しました。総件数 10,050 件、最大の `Num` に対応するコードは `B-10050` です。100 件ごとに `Day` を空欄にし、それ以外には `2026-01-01` を設定しました。日付空欄の検索結果は 100 件で、最初は `B-00100` でした。
 
