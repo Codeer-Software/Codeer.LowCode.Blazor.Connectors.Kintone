@@ -11,7 +11,7 @@ kintone のモックにつないで、顧客・商品・受注 (テーブルの�
 | `Design` | デザインのプロジェクト (`app.clprj`)。モジュール `Customer` / `Product` / `Order` / `OrderLine` (kintone)、`SalesByCustomer` (見本の画面) と `AppUser` (ログインするユーザー・SQLite) |
 | `Data/main.sql` | ログインするユーザーの表と、最初のユーザー (admin / admin)・kintone のアカウントでログインするユーザー (山田 太郎) |
 
-.NET 10 の SDK が要ります (デザイナとモックは .NET 8)。CLB のライセンスを登録したマシンで動かします。
+.NET 10 の SDK が要ります (デザイナとモックは .NET 8)。Elaphos のライセンスを登録したマシンで動かします。
 以下のパスは例です。変えるときは、それぞれの設定を同じ値にそろえます。
 
 ## 1. モックを起動する

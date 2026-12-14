@@ -4,7 +4,7 @@ Codeer.LowCode.Blazor.Connectors.Kintone の作業を引き継ぐ人が、最初
 
 ## これは何か
 
-Codeer.LowCode.Blazor (CLB) のモジュールを、kintone のアプリに結び付けるコネクターです。
+Elaphos (旧称 Codeer.LowCode.Blazor・略称 CLB) のモジュールを、kintone のアプリに結び付けるコネクターです。
 kintone をデータソースの 1 つとして登録すると、一覧・検索・詳細・保存がそのまま kintone のレコードの読み書きになります。
 
 | パッケージ | 内容 |

@@ -1,6 +1,6 @@
 # Codeer.LowCode.Blazor.Connectors.Kintone
 
-[Codeer.LowCode.Blazor](https://github.com/Codeer-Software/Codeer.LowCode.Blazor.Manual) のモジュールを、kintone のアプリに結び付けるコネクターです。
+[Elaphos](https://github.com/Codeer-Software/Codeer.LowCode.Blazor.Manual) (NuGet: `Codeer.LowCode.Blazor`) のモジュールを、kintone のアプリに結び付けるコネクターです。
 
 kintone をデータソースの 1 つとして登録すると、DB のテーブルと同じ手順で kintone のアプリからモジュールを作れます。
 一覧・検索・詳細・保存といったいつもの操作が、そのまま kintone のレコードの読み書きになります。

@@ -5,7 +5,9 @@
 
 ## プロジェクト概要
 
-Codeer.LowCode.Blazor (CLB) のモジュールを kintone (サイボウズ) のアプリに結び付けるコネクター。
+製品名は Elaphos (旧称 Codeer.LowCode.Blazor。文中の CLB はその略)。パッケージ ID・名前空間・リポジトリ名は `Codeer.LowCode.Blazor` のまま。
+
+Elaphos のモジュールを kintone (サイボウズ) のアプリに結び付けるコネクター。
 NuGet パッケージ `Codeer.LowCode.Blazor.Connectors.Kintone.Server` / `Codeer.LowCode.Blazor.Connectors.Kintone` (画面の添付ファイルのフィールド) / `Codeer.LowCode.Blazor.Connectors.Kintone.Designer` (MIT) として配布する。
 
 - **ターゲット**: .NET 8.0 / C# (Nullable 有効, ImplicitUsings 有効)
